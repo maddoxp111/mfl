@@ -84,6 +84,28 @@ function history(db, teamId) {
       else if (e.type === 'INT') { h.int++; bump(e.player, 'int'); }
     }
   }
+  // 4-team league: a new team starts with no games of its own, so its players' touchdowns, TD passes and picks from the
+  // Pineapples/KTCS games (for whichever team each was on that day) count toward who is likely to score. Team totals stay its own.
+  const me = db.teams[teamId];
+  if (me && !me.archived && Object.values(db.teams).some((t) => t.archived)) {
+    const mine = new Map(me.roster.map((p) => [p.name.toLowerCase(), p.id]));
+    const onSide = (g, tid, name) => {
+      const pid = mine.get((name || '').toLowerCase());
+      return !!pid && ((g.rosterSnap && g.rosterSnap[tid]) || (db.teams[tid] || {}).roster || []).some((p) => p.id === pid);
+    };
+    const bump = (name, k) => {
+      const key = name.toLowerCase();
+      h.players[key] = h.players[key] || { td: 0, pass: 0, int: 0 };
+      h.players[key][k]++;
+    };
+    for (const g of db.games) {
+      if (!isFinal(g) || g.era === 'four-team' || !db.teams[g.home]?.archived) continue;
+      for (const e of g.events || []) {
+        if (e.type === 'TD') { if (onSide(g, e.team, e.player)) bump(e.player, 'td'); if (e.passer && onSide(g, e.team, e.passer)) bump(e.passer, 'pass'); }
+        else if (e.type === 'INT' && onSide(g, e.team, e.player)) bump(e.player, 'int');
+      }
+    }
+  }
   return h;
 }
 

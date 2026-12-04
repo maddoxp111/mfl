@@ -340,6 +340,8 @@ function teamStats(db, id) {
     const theirs = g.home === id ? g.awayScore : g.homeScore;
     const r = mine > theirs ? 'W' : mine < theirs ? 'L' : 'T';
     if (g.type === 'exhibition') { if (r === 'W') s.exW++; if (r === 'L') s.exL++; continue; }
+    // The 4-team Playoffs have their own record (pw-pl) and stay out of the regular-season record, like the standings.
+    if (g.type === 'playoff' && g.era === 'four-team') { if (r === 'W') s.pw++; if (r === 'L') s.pl++; continue; }
     s.gp++; s.pf += mine; s.pa += theirs;
     if (r === 'W') s.w++; else if (r === 'L') s.l++; else s.t++;
     if (g.type === 'playoff') { if (r === 'W') s.pw++; if (r === 'L') s.pl++; }
@@ -2300,24 +2302,30 @@ function statRatings(db, until = null) {
   const mvpOf = new Map(games.map((g) => [g.id, gameMvp(db, g)]));
   const et = pk.effTend(db);
   const out = [];
-  for (const t of Object.values(db.teams)) {
-    const teamGames = games.filter((g) => g.home === t.id || g.away === t.id);
+  // In the 4-team league each player is listed once, on his current team, with his games for every team he played for
+  // (the Pineapples/KTCS games too): stats are combined for the one season.
+  const four = L.isFour(db);
+  for (const t of four ? cards.cardTeams(db) : Object.values(db.teams)) {
+    const teamGames = four ? games : games.filter((g) => g.home === t.id || g.away === t.id);
     for (const p of t.roster) {
-      const tg = teamGames.filter((g) => !pk.isOut(g, t.id, p.id)); // games they actually played
+      const sideOf = four ? new Map(teamGames.map((g) => [g.id, L.sideOf(db, g, p.id)])) : null;
+      const side = (g) => (four ? sideOf.get(g.id) : t.id);
+      const tg = teamGames.filter((g) => side(g) && !pk.isOut(g, side(g), p.id)); // games they actually played
       const gp = tg.length;
       const n = p.name.toLowerCase();
       const tot = { td: 0, pass: 0, int: 0, picked: 0, wins: 0, losses: 0, mvp: 0 };
       let wSum = 0, pSum = 0;
       tg.forEach((g, i) => {
+        const me = side(g);
         const x = { td: 0, pass: 0, int: 0, picked: 0, mvp: 0 };
         for (const e of g.events || []) {
-          if (e.team === t.id && (e.player || '').toLowerCase() === n) { if (e.type === 'TD') x.td++; else if (e.type === 'INT') x.int++; }
-          if (e.type === 'TD' && e.team === t.id && (e.passer || '').toLowerCase() === n) x.pass++;
-          if (e.type === 'INT' && e.team !== t.id && (e.passer || '').toLowerCase() === n) x.picked++; // threw the pick
+          if (e.team === me && (e.player || '').toLowerCase() === n) { if (e.type === 'TD') x.td++; else if (e.type === 'INT') x.int++; }
+          if (e.type === 'TD' && e.team === me && (e.passer || '').toLowerCase() === n) x.pass++;
+          if (e.type === 'INT' && e.team !== me && (e.passer || '').toLowerCase() === n) x.picked++; // threw the pick
         }
         const m = mvpOf.get(g.id);
-        if (m && m.team === t.id && m.name.toLowerCase() === n) x.mvp = 1;
-        const w = winner(g), win = w === t.id ? 1 : 0, loss = w && w !== t.id ? 1 : 0;
+        if (m && m.team === me && m.name.toLowerCase() === n) x.mvp = 1;
+        const w = winner(g), win = w === me ? 1 : 0, loss = w && w !== me ? 1 : 0;
         const prod = 6 * x.td + 4 * x.pass + 5 * x.int + 2 * x.mvp + 2 * win - 5 * x.picked - 2 * loss;
         const weight = Math.pow(RECENT_DECAY, gp - 1 - i); // newest game = 1
         wSum += weight; pSum += weight * prod;
@@ -2345,7 +2353,7 @@ function ratings(db, until = null) {
   const src = until ? db.ai.prev : A;
   if (!src) return until ? ratings(db) : out;
   for (const x of out) {
-    const a = src[x.t.id + '|' + x.p.id];
+    const a = src[x.t.id + '|' + x.p.id] || (L.isFour(db) ? Object.entries(src).find(([k]) => k.endsWith('|' + x.p.id))?.[1] : null);
     if (!a) continue;
     x.r = Math.max(40, Math.min(99, Math.round(a.r)));
     if (!until) x.ai = a.take;
