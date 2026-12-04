@@ -1143,6 +1143,20 @@ const UPDATES = [
       'A team page shows how many first and last plays it has left, and a game box score shows any that were used.',
     ],
   },
+  {
+    n: 107,
+    date: '2026-12-04',
+    title: 'The new MFL: four teams and a whole new look',
+    items: [
+      'The MFL is now four teams: Nightmare Squad, The Big Boys, The Footballers and M&M. They all start 0-0. The Pineapples and KTCS games stay in the Archive, and every player\'s stats from them still count: this is still the first and only season.',
+      'Two games every school day at 12:35, starting Monday, Dec 7: one on the Large Wildcat Blacktop Field and one on the Junior Wildcat Blacktop Field. Bowl days are regular games named for the day.',
+      'The Playoffs: all four teams, double elimination, May 18 to 20. The championship is the Super Bowl on May 20. Ties in the standings go to head-to-head, then point differential, then points scored, then a coin flip. The Playoffs page shows the seeds if the season ended today.',
+      'Going for two: a touchdown is 7 points on its own, or go for two — good makes it 8, no good makes it 6. 2-point tries count in the stats, pay coins and can be picked in Pick\'em.',
+      'Team panel for captains and reps: score your own games (editable for an hour after the first save, and coins pay once the score locks), trade with any team — even 3- and 4-team trades, with a chat on every offer — and run your team (name, colors, roster, depth chart, announcements). The trade rules are on the Trade rules page.',
+      'A whole new look, made for phones first: a tab bar at the bottom, big live scores, and every page redone. Everything else is under More.',
+      'Pick\'em, Survivor, MFL Cards, Lineup and the Arcade all work with the new teams. Your coins didn\'t change, except that picks on the old schedule\'s games from Dec 7 on were refunded.',
+    ],
+  },
 ];
 
 const latest = () => UPDATES.reduce((a, u) => (!a || u.n > a.n ? u : a), null);

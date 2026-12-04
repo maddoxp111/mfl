@@ -66,9 +66,9 @@ const SITE_HOST = new URL(SITE_URL).host.toLowerCase();
 const hostOnly = (h) => String(h || '').split(',')[0].trim().toLowerCase();
 const strayHost = (h) => { const x = hostOnly(h).replace(/:\d+$/, ''); return /\.(up\.railway\.app|rlwy\.net|vercel\.app)$/.test(x) || /^\d{1,3}(\.\d{1,3}){3}$/.test(x); };
 app.get('/healthz', (req, res) => res.type('text').send('ok'));
-// The new 4-team MFL is being built: everyone but a logged-in admin sees a "coming soon" screen. The admin panel, static
-// files and media stay reachable. Set COMING_SOON to false at launch.
-const COMING_SOON = !process.env.MFL_PREVIEW; // MFL_PREVIEW=1 only for local testing
+// The "coming soon" screen used while the 4-team MFL was built: everyone but a logged-in admin sees it while this is true.
+// The admin panel, static files and media always stay reachable. Off since the Dec 4, 2026 launch.
+const COMING_SOON = false;
 const SOON_OPEN = /^\/(admin|static|media|healthz|robots\.txt|favicon)/;
 app.use((req, res, next) => {
   if (!COMING_SOON || SOON_OPEN.test(req.path) || adminSession(req)) return next();
@@ -4764,6 +4764,35 @@ app.get('/admin/four', requireAdmin, async (req, res, next) => {
     res.send(layout(req, '4-team switch', pageHead('Admin', 'Switch to 4 teams', 'Archive the 2-team games, create Nightmare Squad, The Big Boys, The Footballers and M&M, and build the schedule.') + `<div class="wrap">${adminNav('/admin/four')}${savedMsg(req)}${body}</div>`, { ticker: false }));
   } catch (e) { next(e); }
 });
+// Launch, once, on the first start of this version (the owner asked for it to be done for him rather than from /admin/four):
+// switch to the 4-team league (full backup in reverts/pre-four first, like the admin button), then give each team's
+// captain and rep seat to the account linked to that real player, when there is one. Seats with no linked account stay
+// empty for /admin/roles. Never runs again (db.league.autoLaunch), so later changes on /admin/roles stick.
+async function launchFourOnce() {
+  let db = load();
+  if (!L.isFour(db)) {
+    await putDoc('reverts/pre-four', { at: new Date().toISOString(), db: JSON.parse(JSON.stringify(db)) });
+    const rep = L.migrateToFour(db, { cutover: L.CUTOVER });
+    if (!rep.ok) { console.error('4-team switch did not run', rep); return; }
+    await save();
+    console.log('4-team switch done');
+  }
+  db = load();
+  if (db.league.autoLaunch) return;
+  const users = await listDocs('users/'), seats = [];
+  for (const t of L.liveTeams(db)) {
+    for (const [role, pid] of [['captains', t.captainPid], ['reps', t.repPid]]) {
+      if (!pid || (t[role] || []).length) continue;
+      const linked = users.filter((x) => x && x.name && x.player && x.player.pid === pid), u = linked.length === 1 ? linked[0] : null; // two accounts on one player: leave it to the owner
+      if (!u || TR.staffOf(db, lc(u.name))) { seats.push({ team: t.id, role, pid, user: null, linked: linked.map((x) => lc(x.name)) }); continue; }
+      t[role] = [lc(u.name)];
+      seats.push({ team: t.id, role, pid, user: lc(u.name) });
+    }
+  }
+  db.league.autoLaunch = { at: new Date().toISOString(), seats };
+  await save();
+  console.log('captain and rep seats', JSON.stringify(seats));
+}
 app.post('/admin/four', requireAdmin, async (req, res, next) => {
   try {
     const db = load();
@@ -4786,7 +4815,7 @@ if (process.env.MFL_FOURTEST) {
 }
 
 if (require.main === module && !process.env.MFL_FOURTEST) {
-  refresh().then(async (db) => { const sq = squarePedonLogo(db), a = shrinkLogos(db) || sq, b = degambleAI(db), c = fixNames(db), d = voidNov6(db), e = schoolDays(db); if (a || b || c || d || e) await save(); await revertGiftsOnce(db); await revertArcadeOnce(db); await revertLateOnce(db); await undoPacksOnce(db); await undoWeek1Once(db); await undoWeek1bOnce(db); await undoGta1Once(db); }).catch((e) => console.error(e));
+  refresh().then(async (db) => { const sq = squarePedonLogo(db), a = shrinkLogos(db) || sq, b = degambleAI(db), c = fixNames(db), d = voidNov6(db), e = schoolDays(db); if (a || b || c || d || e) await save(); await revertGiftsOnce(db); await revertArcadeOnce(db); await revertLateOnce(db); await undoPacksOnce(db); await undoWeek1Once(db); await undoWeek1bOnce(db); await undoGta1Once(db); await launchFourOnce(); }).catch((e) => console.error(e));
   versusApi.attach(app.listen(PORT, () => console.log(`MFL running on :${PORT}`)));
   scheduleAI(15000); // catch up on anything that changed while the server was down
   tts.startAuto(load); // make any missing voice clips now and every 6 hours
