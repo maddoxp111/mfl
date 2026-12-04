@@ -240,11 +240,16 @@ function logoFile(t) {
   return L;
 }
 function logo(t, size = 40, cls = '') {
-  if (typeof t.logo === 'string' && t.logo.startsWith('/static/')) return `<img class="logo ${cls}" src="${esc(t.logo)}" alt="${esc(t.name)}" style="width:${size}px;height:${size}px;object-fit:contain" decoding="async">`;
+  const monoSt = `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.32)}px;background:${esc(t.color)};color:${readableOn(t.color)}`;
+  // a logo that fails to load turns into the team's abbreviation badge
+  const fb = `data-c="${esc(cls)}" data-st="${monoSt}" data-ini="${esc(t.abbr)}" onerror="${IMG_FALLBACK('logo mono ')}"`;
+  if (typeof t.logo === 'string' && t.logo.startsWith('/static/')) return `<img class="logo ${cls}" src="${esc(t.logo)}" alt="${esc(t.name)}" style="width:${size}px;height:${size}px;object-fit:contain" decoding="async" ${fb}>`;
   const L = t.logo && logoFile(t);
-  if (L) return `<img class="logo ${cls}" src="/media/logo/${esc(t.id)}-${L.hash}.${L.ext}" alt="${esc(t.name)}" style="width:${size}px;height:${size}px" decoding="async">`;
-  return `<span class="logo mono ${cls}" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.32)}px;background:${esc(t.color)};color:${readableOn(t.color)}">${esc(t.abbr)}</span>`;
+  if (L) return `<img class="logo ${cls}" src="/media/logo/${esc(t.id)}-${L.hash}.${L.ext}" alt="${esc(t.name)}" style="width:${size}px;height:${size}px" decoding="async" ${fb}>`;
+  return `<span class="logo mono ${cls}" style="${monoSt}">${esc(t.abbr)}</span>`;
 }
+// onerror handler for photos and logos: swap the broken image for a coloured initials badge (data-c/data-st/data-ini on the img).
+const IMG_FALLBACK = (base) => `var s=document.createElement('span');s.className='${base}'+(this.dataset.c||'');s.style.cssText=this.dataset.st;s.textContent=this.dataset.ini;this.replaceWith(s)`;
 const TAG_NAMES = { C: 'Captain', TR: 'Team Rep', FA: 'Free Agent' };
 // injured reserve (set in Admin > Players): a red IR badge and a line with the injury and expected return
 const irBadge = (p) => (p && p.ir ? ' <span class="ir-b" title="Injured reserve">IR</span>' : '');
@@ -257,8 +262,9 @@ const prefList = (p) => (Array.isArray(p && p.pref) ? PREF_POS.map(([k]) => k).f
 const findPlayerByName = (tm, name) => tm?.roster.find((p) => p.name.toLowerCase() === String(name || '').toLowerCase());
 function avatar(tm, p, size = 42, cls = '') {
   const st = `width:${size}px;height:${size}px`;
-  if (p?.photo) return `<img class="av photo ${cls}" src="/media/${esc(p.photo)}" alt="${esc(p.name)}" style="${st}" loading="lazy">`;
-  return `<span class="av ${cls}" style="${st};font-size:${Math.round(size * 0.34)}px;background:${esc(tm.color)};color:${readableOn(tm.color)}">${initials(p?.name || '?')}</span>`;
+  const badge = `${st};font-size:${Math.round(size * 0.34)}px;background:${esc(tm.color)};color:${readableOn(tm.color)}`;
+  if (p?.photo) return `<img class="av photo ${cls}" src="/media/${esc(p.photo)}" alt="${esc(p.name)}" style="${st}" loading="lazy" data-c="${esc(cls)}" data-st="${badge}" data-ini="${esc(initials(p?.name || '?'))}" onerror="${IMG_FALLBACK('av ')}">`;
+  return `<span class="av ${cls}" style="${badge}">${initials(p?.name || '?')}</span>`;
 }
 // Player name as a link to their page when they're on the roster.
 function playerLink(tm, name, withAvatar = false) {
@@ -625,21 +631,6 @@ function dayGroups(db, games) {
   }).join('');
 }
 
-function heroResult(db, g) {
-  const a = db.teams[g.home], b = db.teams[g.away], w = winner(g);
-  const wt = w ? db.teams[w] : null, lt = w ? db.teams[w === a.id ? b.id : a.id] : null;
-  const hi = Math.max(g.homeScore, g.awayScore), lo = Math.min(g.homeScore, g.awayScore);
-  const tds = (g.events || []).filter((e) => e.type === 'TD');
-  return `<a class="hero" href="/games/${g.id}" style="--a:${esc(a.color)};--b:${esc(b.color)}">
-    <div class="hero-txt"><div class="kicker">${esc(gameLabel(db, g) || 'Final')} · ${esc(longDate(g.date))}</div>
-      <h1>${wt ? `${esc(wt.name)} beat ${esc(lt.name)} ${hi}–${lo}` : `${esc(a.name)} and ${esc(b.name)} tie ${hi}–${lo}`}</h1>
-      <p>${(() => { const m = gameMvp(db, g); return m ? `MVP: ${esc(m.name)} (${esc(m.line)}).` : tds.length ? `${tds.length} touchdown${tds.length > 1 ? 's' : ''} at ${esc(venueOf(g))}.` : `At ${esc(venueOf(g))}.`; })()} <span class="link">Recap & box score ${icon('arrow')}</span></p></div>
-    <div class="hero-board">
-      <div class="hb-team ${w && w !== a.id ? 'dim' : ''}">${logo(a, 72)}<b>${esc(a.abbr)}</b></div>
-      <div class="hb-score"><span class="${w && w !== a.id ? 'dim' : ''}">${g.homeScore}</span><i>–</i><span class="${w && w !== b.id ? 'dim' : ''}">${g.awayScore}</span></div>
-      <div class="hb-team ${w && w !== b.id ? 'dim' : ''}">${logo(b, 72)}<b>${esc(b.abbr)}</b></div>
-    </div></a>`;
-}
 // Kickoff as a real timestamp (league time zone), for live countdowns.
 function kickoffTs(g) {
   if (!g.date) return null;
@@ -650,18 +641,6 @@ function kickoffTs(g) {
 const countdown = (g) => (g.status === 'scheduled' && kickoffTs(g) > Date.now() ? `<div class="cd" data-ts="${kickoffTs(g)}"><div><b>–</b><small>days</small></div><div><b>–</b><small>hrs</small></div><div><b>–</b><small>min</small></div><div><b>–</b><small>sec</small></div></div>` : '');
 const countdownScript = `<script>(()=>{const els=document.querySelectorAll('.cd');if(!els.length)return;const tick=()=>els.forEach(el=>{let s=Math.max(0,Math.floor((+el.dataset.ts-Date.now())/1000));const v=[Math.floor(s/86400),Math.floor(s%86400/3600),Math.floor(s%3600/60),s%60];el.querySelectorAll('b').forEach((b,i)=>b.textContent=String(v[i]).padStart(2,'0'));if(!s)el.classList.add('done')});tick();setInterval(tick,1000)})()</script>`;
 
-function heroNext(db, g, kicker) {
-  const a = db.teams[g.home], b = db.teams[g.away];
-  return `<a class="hero" href="/games/${g.id}" style="--a:${esc(a.color)};--b:${esc(b.color)}">
-    <div class="hero-txt"><div class="kicker">${esc(kicker)}${gameLabel(db, g) ? ' · ' + esc(gameLabel(db, g)) : ''}</div>
-      <h1>${esc(a.name)} vs ${esc(b.name)}</h1>
-      <p>${icon('cal')} ${esc(longDate(g.date))} &nbsp; ${icon('clock')} ${time12(g.time)} &nbsp; ${icon('pin')} ${esc(venueOf(g))}</p>${countdown(g)}</div>
-    <div class="hero-board">
-      <div class="hb-team">${logo(a, 72)}<b>${esc(a.abbr)}</b><small>${record(teamStats(db, a.id))}</small></div>
-      <div class="hb-score vs"><i>VS</i></div>
-      <div class="hb-team">${logo(b, 72)}<b>${esc(b.abbr)}</b><small>${record(teamStats(db, b.id))}</small></div>
-    </div></a>`;
-}
 
 // ---------- public routes ----------
 app.get('/', async (req, res, next) => {
@@ -936,21 +915,6 @@ function hypeBanner(db, cur) {
 }
 const hypeBarScript = `<script>(()=>{const e=document.querySelector('.hb-cd');if(!e)return;const f=()=>{const s=Math.max(0,Math.floor((+e.dataset.ts-Date.now())/1000));const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);e.textContent=s?'kickoff in '+(d?d+'d ':'')+(d||h?h+'h ':'')+m+'m'+(d?'':' '+String(s%60).padStart(2,'0')+'s'):'kickoff!'};f();setInterval(f,1000)})()</script>`;
 
-// Home page takeover card for the bowl being hyped.
-function hypeTakeover(db) {
-  const h = hypeBowl(db);
-  if (!h) return '';
-  const { b, g, th } = h, A = db.teams[g.home], B = db.teams[g.away], st = hypeState(g), wn = winner(g);
-  const fx = Array.from({ length: 12 }, (_, i) => `<i style="left:${(i * 37) % 100}%;animation-delay:-${(i * 1.3) % 8}s;animation-duration:${7 + (i % 4) * 2}s;font-size:${14 + (i % 3) * 8}px">${th.fx[i % th.fx.length]}</i>`).join('');
-  const open = pk.isOpen(db, g, TZ);
-  return `<section class="hype-take bowl-hero ${th.cls}"><div class="bowl-fx" aria-hidden="true">${fx}</div>
-    <div class="ht-in"><div class="kicker">${icon('trophy')} ${st === 'final' ? 'Final' : st === 'wait' ? 'Final score coming soon' : st === 'live' ? 'Happening now' : g.date === today() ? 'Today' : esc(shortDate(g.date))} · ${esc(th.tag)}</div>
-    <h2 class="ht-title">The ${esc(b.name)}</h2>
-    <div class="bowl-match">${logo(A, 72)}<div class="bowl-mid">${st === 'final' ? `<b>${g.homeScore}–${g.awayScore}</b><small>${wn ? esc(db.teams[wn].abbr) + ' win' : 'Tie'}</small>` : '<b>VS</b>'}</div>${logo(B, 72)}</div>
-    <p class="ht-sub">${st === 'final' ? 'The trophy has been handed out. Relive it all.' : `${esc(A.name)} vs ${esc(B.name)}. One game. Bragging rights until the next bowl.`}</p>
-    ${st === 'pre' ? countdown(g) : ''}
-    <div class="ht-btns"><a class="btn bowl-cta" href="/playoffs/${b.slug}">${st === 'final' ? 'See the recap' : '📺 Watch the pregame show'}</a>${open ? `<a class="btn ghost" href="/pickem">${icon('coin')} Make your picks</a>` : ''}</div></div></section>`;
-}
 
 // Pregame show for a bowl: AI breakdown (if the analyst wrote one) plus numbers that are always there.
 function bowlShow(db, b, g, req) {
@@ -1049,7 +1013,7 @@ function depthChart(tm) {
   if (!d) return '';
   const rows = PREF_POS.map(([k, n]) => [n, (d[k] || []).map((pid) => tm.roster.find((p) => p.id === pid)).filter(Boolean)]).filter(([, ps]) => ps.length);
   if (!rows.length) return '';
-  return `<div class="card team-depth"><div class="card-h"><h2>Depth chart</h2></div><div class="scroll"><table class="tbl"><thead><tr><th class="l">Position</th><th class="l">Starter</th><th class="l">Backups</th></tr></thead><tbody>${rows.map(([n, ps]) => `<tr><td class="l">${esc(n)}</td><td class="l">${playerLink(tm, ps[0].name)}</td><td class="l">${ps.slice(1).map((p) => playerLink(tm, p.name)).join(', ') || '–'}</td></tr>`).join('')}</tbody></table></div></div>`;
+  return `<div class="card team-depth"><div class="card-h"><h2>Depth chart</h2></div><div class="depth-grid">${rows.map(([n, ps]) => `<div class="depth-pos"><small>${esc(n)}</small><div class="depth-st">${playerLink(tm, ps[0].name, true)}</div>${ps.length > 1 ? `<div class="depth-bk"><span>Backups</span> ${ps.slice(1).map((p) => playerLink(tm, p.name)).join(', ')}</div>` : ''}</div>`).join('')}</div></div>`;
 }
 app.get('/teams/:id', (req, res) => {
   const db = load();
@@ -2405,7 +2369,7 @@ function tradingCard(db, x, opts = {}) {
   </a>`;
 }
 
-// ---------- AI analyst (Claude Haiku 5.5) ----------
+// ---------- AI analyst ----------
 const hashOf = (x) => crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 16);
 const playLabel = (e) => (e.type === 'TD' ? 'touchdown' : e.type === 'INT' ? 'interception' : e.type === 'PEN' ? `penalty: ${penName(e.pen).toLowerCase()}` : STATS[e.type].label.toLowerCase());
 const secondRole = (e) => (e.type === 'TD' ? 'thrown_by' : e.type === 'INT' ? 'thrown_by_opponent' : e.type === 'SACK' ? 'qb_sacked' : e.type === 'CATCH' ? 'thrown_by' : e.type === 'PBU' ? 'thrown_by_opponent' : 'other');
@@ -2743,7 +2707,7 @@ function analystInput(db) {
     next_game: next ? { date: next.date, matchup: matchName(db, next), ai_preview: next.aiPreview?.text, pickem_win_chance: m ? { [db.teams[next.home].name]: Math.round((m.byKey[`ml:${next.home}`]?.p || 0) * 100) + '%', [db.teams[next.away].name]: Math.round((m.byKey[`ml:${next.away}`]?.p || 0) * 100) + '%' } : null, top_player_picks: m ? m.list.filter((x) => x.key.startsWith('ptd:')).sort((a, b) => b.p - a.p).slice(0, 6).map((x) => ({ pick: x.label, chance: Math.round(x.p * 100) + '%' })) : [] } : null,
   };
 }
-const analystPage = (req, q = '', a = '', err = '') => layout(req, 'Ask the Analyst', pageHead('AI · Claude Haiku 5.5', 'Ask the Analyst', 'Ask anything about the MFL: players, teams, matchups, Pick\'em, Survivor.') + `<div class="wrap" style="max-width:860px">
+const analystPage = (req, q = '', a = '', err = '') => layout(req, 'Ask the Analyst', pageHead('MFL AI Analyst', 'Ask the Analyst', 'Ask anything about the MFL: players, teams, matchups, Pick\'em, Survivor.') + `<div class="wrap" style="max-width:860px">
   <form method="post" action="/analyst" class="card form ask"><label>Your question<textarea name="q" rows="3" maxlength="300" required placeholder="e.g. Who's the best defender in the league?">${esc(q)}</textarea></label>
     <div class="ask-ex">${ASK_EXAMPLES.map((x) => `<button type="button" class="chip" onclick="this.form.q.value=this.textContent">${esc(x)}</button>`).join('')}</div>
     <button class="btn" onclick="this.textContent='Thinking…'">${icon('star')} Ask</button>${ai.apiKey() ? '' : ' <span class="muted sm">The Analyst is not set up yet.</span>'}</form>
@@ -2833,7 +2797,7 @@ app.get('/stats/rankings', (req, res) => {
     <div class="card"><div class="scroll"><table class="tbl pr"><thead><tr><th>#</th><th></th><th class="l">Player</th><th class="l">Team</th><th>Rating</th><th>TD</th><th>Pass TD</th><th>INT</th><th>Picked</th><th>W-L</th><th>MVP</th></tr></thead><tbody>
     ${now.map((x, i) => { const pr = prevRank[x.t.id + '|' + x.p.id]; const mv = pr == null ? 0 : pr - i;
       return `<tr><td><b>${i + 1}</b></td><td class="mv ${mv > 0 ? 'up' : mv < 0 ? 'down' : ''}">${mv > 0 ? '▲' + mv : mv < 0 ? '▼' + -mv : '–'}</td><td class="l"><a class="plink" href="${playerUrl(x.t, x.p)}">${avatar(x.t, x.p, 30)}${esc(x.p.name)}</a></td><td class="l"><span class="th">${logo(x.t, 20)} ${esc(x.t.abbr)}</span></td><td><span class="rt ${tier(x.r)}" ${x.ai ? `title="${esc(x.ai)}"` : ''}>${x.r}</span></td><td>${x.td}</td><td>${x.pass}</td><td>${x.int}</td><td>${x.picked ? `<span class="down">${x.picked}</span>` : 0}</td><td>${x.wins}-${x.losses}</td><td>${x.mvp}</td></tr>`; }).join('')}
-    </tbody></table></div><p class="muted sm">${byAI ? 'Rated by AI (Claude Haiku 5.5). Tap a player to see why.' : 'Includes every game, exhibitions too. Wins, TDs, TD passes, INTs and MVPs raise a rating; losses and throwing picks lower it.'} Arrows show movement since the last game.</p></div>
+    </tbody></table></div><p class="muted sm">${byAI ? 'Rated by the MFL AI. Tap a player to see why.' : 'Includes every game, exhibitions too. Wins, TDs, TD passes, INTs and MVPs raise a rating; losses and throwing picks lower it.'} Arrows show movement since the last game.</p></div>
     <p><a class="btn ghost" href="/cards">${icon('star')} See every trading card</a></p>
   </div>`));
 });
@@ -3193,7 +3157,7 @@ app.get('/admin/ai', requireAdmin, (req, res) => {
   const recaps = db.games.filter((g) => isFinal(g) && freshRecap(db, g)).length, finals = db.games.filter(isFinal).length;
   res.send(layout(req, 'AI', pageHead('Admin', 'AI Analyst') + `<div class="wrap">${adminNav('/admin/ai')}${savedMsg(req)}
     <div class="card"><div class="card-h"><h2>What it does</h2><span class="muted sm">${ai.MODEL}</span></div>
-      <p class="muted">After you save a game, a player, a trade or tendencies, Claude Haiku 5.5 re-rates every player for the power rankings and trading cards, and writes the recap and picks the MVP for any game whose plays changed. It starts from the tendencies, then uses the box scores and reads the notes (a note like "tipped by Pedon" gives Pedon partial credit). Without a key, the site uses the built-in formula.</p></div>
+      <p class="muted">After you save a game, a player, a trade or tendencies, the AI re-rates every player for the power rankings and trading cards, and writes the recap and picks the MVP for any game whose plays changed. It starts from the tendencies, then uses the box scores and reads the notes (a note like "tipped by Pedon" gives Pedon partial credit). Without a key, the site uses the built-in formula.</p></div>
     <div class="card"><div class="card-h"><h2>Status</h2></div>
       <p>${key ? `Key: <b>set</b> (${src === 'variable' ? 'from the ANTHROPIC_API_KEY variable' : 'saved here'}, ends in <code>${esc(key.slice(-4))}</code>)` : 'Key: <b>not set</b>'}</p>
       <p>Ratings: ${db.ai?.at ? `updated ${esc(new Date(db.ai.at).toLocaleString('en-US', { timeZone: TZ }))}` : 'not run yet'} · Recaps: ${recaps} of ${finals} final games</p>

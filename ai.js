@@ -1,4 +1,4 @@
-// AI analyst: Claude Haiku 5.5 rates players and writes game recaps from the
+// AI analyst: the AI rates players and writes game recaps from the
 // commissioner's tendencies, the box scores and the notes on each play.
 const fs = require('fs');
 const path = require('path');
@@ -61,7 +61,7 @@ async function ask(system, input, schema) {
 // Friendly message for the admin page.
 function describeError(e) {
   if (e instanceof Anthropic.AuthenticationError) return 'The API key was rejected. Check it in Admin > AI.';
-  if (e instanceof Anthropic.PermissionDeniedError) return 'This API key is not allowed to use Claude Haiku 5.5.';
+  if (e instanceof Anthropic.PermissionDeniedError) return 'This API key is not allowed to use the AI model.';
   if (e instanceof Anthropic.RateLimitError) return 'Rate limited by Anthropic. It will try again on the next update.';
   if (e instanceof Anthropic.APIError) return `Anthropic API error ${e.status ?? ''}: ${e.message}`.trim();
   return e.message || String(e);

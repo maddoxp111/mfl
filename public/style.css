@@ -18,7 +18,7 @@
   /* shape + type */
   --r:26px;--r2:16px;--rs:12px;
   --sans:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;
-  --disp:'Barlow Condensed','Inter',system-ui,sans-serif; /* kept for the older pages and the arcade */
+  --disp:Inter,system-ui,-apple-system,'Segoe UI',sans-serif; /* headings everywhere: the old condensed face is retired */
   --lift:0 1px 0 rgba(255,255,255,.05) inset,0 24px 60px -28px rgba(0,0,0,.8);
   --ease:cubic-bezier(.2,.7,.2,1);
   --tabh:64px;
@@ -433,8 +433,8 @@ img.logo{border-radius:0;box-shadow:none}
 /* ---------- forms ---------- */
 .btn,.pill{-webkit-tap-highlight-color:transparent}
 .form label{display:flex;flex-direction:column;gap:6px;font:600 13px var(--sans);color:var(--ink2);margin-bottom:12px}
-.form input,.form select,.form textarea,main input[type=text],main input[type=password],main input[type=email],main input[type=number],main input[type=date],main select,main textarea{font:15px var(--sans);color:var(--ink);background:rgba(255,255,255,.06);border:1px solid var(--line2);border-radius:14px;padding:11px 14px;outline:none;transition:border-color .15s,box-shadow .15s}
-.form input:focus,.form select:focus,.form textarea:focus,main input:focus,main select:focus,main textarea:focus{border-color:rgba(255,255,255,.6);box-shadow:0 0 0 3px rgba(255,255,255,.12)}
+.form input,.form select,.form textarea,main input:not([type]),main input[type=text],main input[type=search],main input[type=url],main input[type=tel],main input[type=time],main input[type=datetime-local],main input[type=password],main input[type=email],main input[type=number],main input[type=date],main select,main textarea{font:15px var(--sans);color:var(--ink);background:rgba(255,255,255,.06);border:1px solid var(--line2);border-radius:14px;padding:11px 14px;outline:none;transition:border-color .15s,box-shadow .15s}
+.form input:focus,main input:not([type]):focus,.form select:focus,.form textarea:focus,main input:focus,main select:focus,main textarea:focus{border-color:rgba(255,255,255,.6);box-shadow:0 0 0 3px rgba(255,255,255,.12)}
 .form select option,main select option{background:#14161d;color:#f6f7f9}
 .toast{display:inline-block;background:rgba(48,209,88,.15);color:#5ee084;padding:8px 16px;border-radius:99px;font-weight:600;margin-bottom:14px}
 .ok{color:#5ee084}.err{color:var(--red2)}
@@ -477,3 +477,132 @@ main h2,.sec-h h2{text-transform:none}
 @media(max-width:1100px){.tnav .xl{display:none}}
 .stand-tags{padding:0 0 10px 72px;display:flex;gap:6px;flex-wrap:wrap}
 .more-tbl{margin-top:14px}.more-tbl summary{cursor:pointer;color:var(--muted);font-weight:600;font-size:13px;margin-bottom:8px}
+
+/* =====================================================================
+   Part 2: the older pages in the Glass look (Pick'em, Survivor, Cards, Career, Arcade hub, Coins,
+   Records, Rankings, Midweek, Analyst, patch notes, About, team panel, admin)
+   ===================================================================== */
+/* headings: Inter, sentence case, no condensed all-caps */
+main h1,main h2,main h3,.ph h1,.card-h h2,.sec-h h2,.form h3,.tr-h,.show-head h2,.mpop-box h2,.disc-box h2,.mpop .pp-pop-h{font-family:var(--sans);text-transform:none;letter-spacing:-.02em;word-spacing:0}
+.ph h1{font-weight:800;line-height:1.02}
+main h2.sec,h2.sec{font:700 13px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:26px 4px 10px}
+.form h3{font-size:15px}
+.kicker{font-family:var(--sans)}
+/* the wide pages never scroll sideways */
+main{overflow-x:clip}
+main table{max-width:100%}
+/* page-head pages on a phone: a bit tighter */
+@media(max-width:560px){.ph{padding:34px 0 18px}.ph h1{font-size:clamp(32px,10vw,44px)}}
+
+/* ----- first-visit notice and update pop-ups ----- */
+.disc,.mpop{background:rgba(3,4,8,.72);backdrop-filter:blur(18px) saturate(1.2);-webkit-backdrop-filter:blur(18px) saturate(1.2)}
+.disc-box,.mpop-box{background:linear-gradient(180deg,rgba(28,31,42,.97),rgba(15,17,24,.98)) !important;padding:30px 26px 26px !important;max-width:440px}
+.disc-box img{width:52px;height:52px;margin:0 auto 14px;filter:drop-shadow(0 8px 20px rgba(0,0,0,.5))}
+.disc-box h2,.mpop-box h2{font:800 26px/1.1 var(--sans) !important;letter-spacing:-.03em !important;text-transform:none !important;color:var(--ink) !important;margin:0 0 12px !important}
+.disc-box p{font-size:15px;color:var(--ink2);line-height:1.55;margin:0 0 22px}
+.disc-box .btn,.mpop .btn{width:100%;justify-content:center;padding:13px 20px;font-size:15px}
+.mpop .btn{min-width:0}
+.mpop-b{color:var(--ink2)}
+.mpop-b b{color:var(--ink)}
+.mpop-upd .upd-all a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.mpop .pp-pop-h{font:800 18px/1.2 var(--sans) !important;letter-spacing:-.02em !important;text-transform:none !important}
+
+/* ----- images that fail to load become initials badges (see avatar()/logo()) ----- */
+img.av.photo{object-fit:cover;background:var(--glass2)}
+.logo.mono,.av{display:inline-grid;place-items:center;font-weight:800;border-radius:50%;flex:none;line-height:1}
+.logo.mono{border-radius:30%}
+
+/* ----- team panel ----- */
+.toast.bad{background:rgba(255,69,58,.14);color:var(--red2)}
+.score-g{grid-template-columns:62px 1fr auto auto;gap:12px;padding:14px 4px;border-bottom:1px solid var(--line);border-radius:0;transition:background .15s}
+.score-g:hover{background:var(--glass)}
+.score-g.today{background:rgba(48,209,88,.07)}
+.score-g small{color:var(--muted)}
+.sg-d{font:700 13px var(--sans)}.sg-m{font:700 15px var(--sans)}
+.sg-r b{font:800 18px var(--sans);font-variant-numeric:tabular-nums}
+@media(max-width:520px){.score-g{grid-template-columns:54px 1fr auto;row-gap:8px}.score-g .sg-r{grid-column:2}.score-g .btn{grid-column:3;grid-row:1 / span 2}}
+.score-list .card-h{margin-bottom:4px}
+.tr-teams{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin:6px 0 4px}
+.tr-tile{display:flex;align-items:center;gap:12px;padding:14px;border-radius:var(--r2);border:1px solid var(--line);background:var(--glass);cursor:pointer;font:700 15px var(--sans);color:var(--ink);margin:0 !important;flex-direction:row !important;transition:border-color .15s,background .15s}
+.tr-tile:hover{background:var(--glass2)}
+.tr-tile input{width:20px;height:20px;accent-color:#fff;margin:0;flex:none}
+.tr-tile:has(input:checked){border-color:#fff;background:var(--glass2);box-shadow:0 0 0 1px #fff inset}
+.tr-new .tr-cols{gap:16px}
+.tr-cols{grid-template-columns:1fr 1fr}
+@media(max-width:700px){.tr-cols{grid-template-columns:1fr !important}}
+.tr-pick{border-radius:var(--rs);border:1px solid var(--line);background:var(--glass);padding:8px 10px;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.tr-pick:has(input:checked){border-color:#fff;box-shadow:0 0 0 1px #fff inset}
+.tr-pick>span:not(.av){flex:1;min-width:120px;font:600 14px var(--sans)}
+.tr-pick select{width:auto;min-width:130px;padding:8px 10px;font-size:14px}
+.tr-pick input[type=number]{width:72px !important}
+.tr-new .th{font:700 15px var(--sans);display:flex;align-items:center;gap:8px;margin:0 0 10px}
+.tr-terms{color:var(--ink2)}
+.tr.tr-accepted{border-left:0;box-shadow:0 0 0 1px rgba(48,209,88,.45) inset}
+.tr-acts{margin:14px 0}
+.tr-chat{gap:6px;margin:14px 0 8px;max-height:320px;padding:2px}
+.tr-msg{padding:9px 13px;border-radius:18px 18px 18px 6px;background:var(--glass2);max-width:88%;font-size:14px;line-height:1.4}
+.tr-msg.me{border-radius:18px 18px 6px 18px;background:#fff;color:#0b0d13}
+.tr-msg.me small,.tr-msg.me b{color:#0b0d13}
+.tr-msg.me small{opacity:.55}
+.tr-msg.sys{background:transparent;color:var(--muted);font-size:12.5px;text-align:center}
+.tr-say{gap:8px;margin-top:8px}
+.tag.tx-trade,.tag.tx-signing,.tag.tx-release{background:var(--glass2);color:var(--ink)}
+.dispute,.card.dispute{border-color:rgba(245,179,1,.4);background:rgba(245,179,1,.06)}
+.card.prose p,.card.prose li{color:var(--ink2);line-height:1.6}
+.card.prose h2,.card.prose h3{margin-top:18px}
+.empty{color:var(--muted);text-align:center;padding:24px 0}
+.score-log{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+.actions{flex-wrap:wrap}
+.form .chk{flex-direction:row;align-items:center;gap:10px}
+.form input[type=checkbox],.form input[type=radio]{width:18px;height:18px;accent-color:#fff;padding:0}
+.form input[type=file]{padding:10px;font-size:13px}
+.form input[type=color]{width:64px;padding:4px;cursor:pointer}
+/* depth chart: one panel per position (team page and team panel) */
+.depth-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.depth-pos{border:1px solid var(--line);background:var(--glass);border-radius:var(--r2);padding:14px;display:flex;flex-direction:column;gap:8px}
+.depth-pos>small{font:700 11px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.depth-pos select{margin:0}
+.depth-st{font:700 15px var(--sans);display:flex;align-items:center;gap:8px}
+.depth-st .plink{display:inline-flex;align-items:center;gap:8px}
+.depth-bk{font:13px/1.5 var(--sans);color:var(--ink2)}
+.depth-bk span{color:var(--muted);font-weight:600;margin-right:4px}
+.team-ann{border-color:rgba(255,255,255,.2);background:linear-gradient(135deg,rgba(255,255,255,.09),rgba(255,255,255,.03))}
+.team-ann p{font:500 16px/1.55 var(--sans);margin:0;color:var(--ink);white-space:pre-wrap}
+/* section tabs (Pick'em, Cards, team panel, admin) wrap instead of hiding tabs off-screen */
+.sec-nav,.admin-seg{flex-wrap:wrap;overflow:visible;width:auto;max-width:100%;display:flex}
+.sec-nav a,.admin-seg a{flex:0 1 auto}
+@media(max-width:560px){.sec-nav a{padding:8px 13px;font-size:13.5px}.admin-seg a{padding:7px 11px;font-size:13px}}
+/* prose pages: patch notes, about, rules, trade rules */
+.prose{max-width:780px;color:var(--ink2);line-height:1.65}
+.prose h2,.prose h3,.upd h2,.upd h3{font-family:var(--sans) !important;text-transform:none !important;letter-spacing:-.02em;color:var(--ink)}
+.prose h2{font-size:22px;font-weight:800;margin:26px 0 10px}
+.prose h2:first-child,.card.prose>h2:first-child{margin-top:0}
+.prose h3{font-size:16px;font-weight:700;margin:20px 0 6px}
+.upd h2{font-size:24px}
+.upd h3{font-size:15px;font-weight:700;color:var(--silver)}
+.upd-d{color:var(--muted)}
+.prose ul,.upd ul{padding-left:20px}
+.prose li::marker,.upd li::marker{color:var(--muted)}
+.prose a:not(.btn),.ph p a:not(.btn),.mpop-b a:not(.btn),.card>p a:not(.btn):not(.chip),.muted a:not(.btn),.upd-all a{color:var(--ink);text-decoration:underline;text-decoration-color:rgba(255,255,255,.35);text-underline-offset:3px}
+.prose a:hover,.ph p a:hover{text-decoration-color:#fff}
+/* ----- Arcade hub ----- */
+.arc-hero{padding:30px 0 10px;background:radial-gradient(700px 280px at 15% 0%,rgba(190,200,225,.12),transparent 70%)}
+.arc-hero h1{font:800 clamp(38px,6vw,68px)/1 var(--sans);text-transform:none;letter-spacing:-.04em;margin:12px 0 14px}
+.arc-hero h1 br{display:none}
+.arc-hero p{font-size:15px;line-height:1.55}
+.arc-hero-art{height:200px;opacity:.9}
+.arc-hero-art .px-field{border:1px solid var(--line2);border-radius:var(--r2)}
+.arc-grid{gap:10px;margin:14px 0 26px}
+.arc-tile{border-radius:22px;background:var(--glass);border-color:var(--line);box-shadow:var(--lift)}
+.arc-tile:hover{border-color:var(--line2);background:var(--glass2)}
+.arc-emoji{border-radius:16px;background:rgba(255,255,255,.08)}
+.arc-tile b{font:700 17px/1.2 var(--sans);text-transform:none;letter-spacing:-.02em}
+.arc-tile.big{background:radial-gradient(100% 140% at 0% 0%,rgba(255,255,255,.1),transparent 60%),var(--glass);border-color:var(--line2)}
+.arc-tile.big b{font-size:24px;letter-spacing:-.03em}
+.arc-pay{color:var(--live)}
+.arc-new{background:#fff;color:#0b0d13}
+.ways>div{background:var(--glass);border:1px solid var(--line);border-radius:var(--r2)}
+.how{color:var(--ink2);line-height:1.6}
+@media(max-width:760px){.arc-hero-in{grid-template-columns:1fr}.arc-hero-art{height:110px}.arc-hero h1{font-size:40px}}
+.arc-left{position:static !important;grid-column:2;font:600 11px var(--sans);color:var(--muted)}
+.arc-tile .arc-pay+.arc-left{margin-top:-2px}

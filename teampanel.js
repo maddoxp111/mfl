@@ -272,7 +272,7 @@ module.exports = function (app, h) {
     res.send(page(req, c, 'Trades', `Trade with any team, or up to ${MAX_TEAMS} teams at once. ${c.role === 'captain' ? 'You can propose, accept and reject.' : 'You can propose and chat; the captains accept.'} Trades close after ${esc(shortDate(TRADE_DEADLINE))}.`, `
       <form method="get" action="/team/trades/new" class="card form"><div class="card-h"><h2>Propose a trade</h2><a href="/trade-rules">Trade rules ${icon('arrow')}</a></div>
         <p class="muted sm">Pick the other team or teams in the deal (you are in it already), then choose who goes where.</p>
-        <div class="tr-roster">${others.map((x) => `<label class="tr-pick"><input type="checkbox" name="t" value="${esc(x.id)}">${logo(x, 22)}<span>${esc(x.name)}</span></label>`).join('')}</div>
+        <div class="tr-teams">${others.map((x) => `<label class="tr-tile"><input type="checkbox" name="t" value="${esc(x.id)}">${logo(x, 34)}<span>${esc(x.name)}</span></label>`).join('')}</div>
         <div class="actions"><button class="btn">Next: choose players and plays</button></div></form>
       ${decide.length ? `<h2 class="sec">${c.role === 'captain' ? 'Needs your decision' : 'Waiting for your captain'}</h2>${decide.map((o) => offerCard(db, c, o)).join('')}` : ''}
       ${open.length ? `<h2 class="sec">Open offers</h2>${open.map((o) => offerCard(db, c, o)).join('')}` : ''}
@@ -608,7 +608,7 @@ module.exports = function (app, h) {
     const { team: t } = c, d = t.depth || {}, isCap = c.role === 'captain';
     const sel = (key, i) => `<select name="d_${key}_${i}" ${isCap ? '' : 'disabled'}><option value="">${i === 0 ? 'Starter' : 'Backup ' + i}</option>${t.roster.map((p) => `<option value="${esc(p.id)}" ${(d[key] || [])[i] === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`;
     res.send(page(req, c, 'Depth chart', `Who plays where. ${isCap ? 'It shows on your team page.' : 'Only your captain can change it.'}`, `
-      <form method="post" action="/team/depth" class="card form"><div class="fgrid">${POS.map(([k, n]) => `<div><h3 class="muted sm">${esc(n)}</h3>${[0, 1, 2].map((i) => sel(k, i)).join('')}</div>`).join('')}</div>
+      <form method="post" action="/team/depth" class="card form"><div class="depth-grid edit">${POS.map(([k, n]) => `<div class="depth-pos"><small>${esc(n)}</small>${[0, 1, 2].map((i) => sel(k, i)).join('')}</div>`).join('')}</div>
       ${isCap ? '<div class="actions"><button class="btn">Save the depth chart</button></div>' : ''}</form>`, '/team/depth'));
   }));
   app.post('/team/depth', safe(async (req, res) => {

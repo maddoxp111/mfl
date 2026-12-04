@@ -4,8 +4,9 @@
   padding-bottom: 40px;
 }
 .ch-head h1 {
-  font: 800 clamp(34px, 5vw, 54px)/1 var(--disp);
-  text-transform: uppercase;
+  font: 800 clamp(34px, 5vw, 54px)/1.02 var(--sans);
+  letter-spacing: -0.04em;
+  text-transform: none;
   margin: 10px 0 8px;
 }
 .ch-head p {
@@ -23,7 +24,8 @@
 }
 .ch-tile {
   position: relative;
-  aspect-ratio: 1 / 1;
+  aspect-ratio: auto;
+  min-height: 320px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -49,9 +51,8 @@
   filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.35));
 }
 .ch-name {
-  font: 900 clamp(28px, 3.6vw, 44px)/1 'Barlow Condensed', Inter, sans-serif;
-  text-transform: uppercase;
-  letter-spacing: 0.01em;
+  font: 800 clamp(26px, 3.2vw, 38px)/1.05 var(--sans);
+  letter-spacing: -0.03em;
 }
 .ch-pitch {
   font-size: 15px;
@@ -74,7 +75,7 @@
   color: #fff;
 }
 .ch-coins {
-  color: #ffd35c;
+  color: var(--live);
   font-weight: 700;
 }
 .ch-foot {
@@ -87,34 +88,23 @@
 }
 .ch-pay {
   font: 700 13px Inter, sans-serif;
-  color: #ffd35c;
+  color: var(--silver);
 }
-/* Modern Bowl: the career's blue pixel look */
+/* Modern Bowl: a blue glow on glass */
 .ch-bowl {
-  background-color: #2867ff;
-  background-image:
-    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.05) 0 2px, transparent 2px 8px),
-    linear-gradient(180deg, #3374ff, #1a47c9);
-  border: 3px solid #07174a;
-  box-shadow: 0 0 0 2px #cedcff, 0 9px 0 #030d2b;
-}
-.ch-bowl .ch-name {
-  font: 400 clamp(20px, 2.6vw, 30px)/1.25 'Press Start 2P', monospace;
-  text-shadow: 3px 3px #143b8c;
+  background: radial-gradient(120% 90% at 0% 0%, rgba(51, 116, 255, 0.5), transparent 62%), var(--card);
+  border: 1px solid rgba(120, 165, 255, 0.35);
+  box-shadow: var(--lift);
 }
 .ch-bowl .ch-prog {
-  border-radius: 0;
-  border: 2px solid #b6d1ff;
-  background: #2456d7;
+  background: rgba(8, 20, 60, 0.45);
+  border: 1px solid rgba(160, 195, 255, 0.25);
 }
-/* 3D Blitz: night stadium */
+/* 3D Blitz: a warm glow on glass */
 .ch-blitz {
-  background:
-    radial-gradient(110% 70% at 50% -10%, rgba(255, 194, 26, 0.34), transparent 62%),
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.07) 0 2px, transparent 2px 56px) bottom / 100% 34% no-repeat,
-    linear-gradient(180deg, #121520 0%, #0f1a14 62%, #0f3d1f 100%);
-  border: 1px solid rgba(255, 194, 26, 0.5);
-  box-shadow: 0 18px 40px -18px rgba(255, 194, 26, 0.45);
+  background: radial-gradient(120% 90% at 0% 0%, rgba(255, 194, 26, 0.34), transparent 62%), var(--card);
+  border: 1px solid rgba(255, 194, 26, 0.35);
+  box-shadow: var(--lift);
 }
 @media (max-width: 720px) {
   .ch-grid {
