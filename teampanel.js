@@ -608,8 +608,10 @@ module.exports = function (app, h) {
     const { team: t } = c, d = t.depth || {}, isCap = c.role === 'captain';
     const sel = (key, i) => `<select name="d_${key}_${i}" ${isCap ? '' : 'disabled'}><option value="">${i === 0 ? 'Starter' : 'Backup ' + i}</option>${t.roster.map((p) => `<option value="${esc(p.id)}" ${(d[key] || [])[i] === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`;
     res.send(page(req, c, 'Depth chart', `Who plays where. ${isCap ? 'It shows on your team page.' : 'Only your captain can change it.'}`, `
-      <form method="post" action="/team/depth" class="card form"><div class="depth-grid edit">${POS.map(([k, n]) => `<div class="depth-pos"><small>${esc(n)}</small>${[0, 1, 2].map((i) => sel(k, i)).join('')}</div>`).join('')}</div>
-      ${isCap ? '<div class="actions"><button class="btn">Save the depth chart</button></div>' : ''}</form>`, '/team/depth'));
+      ${isCap ? `<form method="post" action="/team/depth" class="card form"><div class="depth-grid edit">${POS.map(([k, n]) => `<div class="depth-pos"><small>${esc(n)}</small>${[0, 1, 2].map((i) => sel(k, i)).join('')}</div>`).join('')}</div>
+      <div class="actions"><button class="btn">Save the depth chart</button></div></form>`
+      // Reps see it read-only, as names (disabled dropdowns looked like they were broken)
+      : `<div class="card"><p class="note">Only your captain can change the depth chart. This is how it is set now.</p><div class="depth-grid">${POS.map(([k, n]) => { const ps = (d[k] || []).map((id) => t.roster.find((p) => p.id === id)).filter(Boolean); return `<div class="depth-pos"><small>${esc(n)}</small>${ps.length ? `<div class="depth-st">${esc(ps[0].name)}</div>${ps.length > 1 ? `<div class="depth-bk"><span>Backups</span> ${ps.slice(1).map((p) => esc(p.name)).join(', ')}</div>` : ''}` : '<div class="depth-bk">Not set</div>'}</div>`; }).join('')}</div></div>`}`, '/team/depth'));
   }));
   app.post('/team/depth', safe(async (req, res) => {
     const c = ctx(req, res); if (!c || !needCaptain(c, res, '/team/depth')) return;

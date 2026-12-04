@@ -606,3 +606,6 @@ img.av.photo{object-fit:cover;background:var(--glass2)}
 @media(max-width:760px){.arc-hero-in{grid-template-columns:1fr}.arc-hero-art{height:110px}.arc-hero h1{font-size:40px}}
 .arc-left{position:static !important;grid-column:2;font:600 11px var(--sans);color:var(--muted)}
 .arc-tile .arc-pay+.arc-left{margin-top:-2px}
+
+/* switched-off controls (e.g. a rep on captain-only forms) look switched off */
+.form input:disabled,.form select:disabled,.form textarea:disabled,.btn:disabled{opacity:.45;cursor:not-allowed}
