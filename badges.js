@@ -77,7 +77,7 @@ function userBadges(ctx) {
   if ((ctx.fantasy?.results || []).some((r) => r.total >= 500)) has.add('fantasy');
   const own = Object.keys(cards.collection(user));
   if (own.length >= 25) has.add('collector');
-  const players = Object.values(db.teams).flatMap((t) => t.roster.map((p) => p.id));
+  const players = [...new Set(Object.values(db.teams).flatMap((t) => t.roster.map((p) => p.id)))];
   const ownPlayers = new Set(own.map((id) => id.split(':')[0]));
   if (players.length && players.every((pid) => ownPlayers.has(pid))) has.add('fullsquad');
   const rk = (id) => cards.RARITY_ORDER.indexOf(cards.cardInfo(db, id)?.rarity);

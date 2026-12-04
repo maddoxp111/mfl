@@ -53,6 +53,12 @@ const aiPlay = (g, i, base) => { const v = g.aiPay && g.aiPay.plays && g.aiPay.p
 function findPlayer(db, link) {
   if (!link || !link.pid) return null;
   const teams = Object.values(db.teams || {});
+  // 4-team league: his live team first (the archived 2-team rosters keep a frozen copy of him for old games).
+  if (db.league && db.league.format === 4) {
+    const live = teams.filter((t) => !t.archived);
+    for (const t of live) { const p = t.roster.find((x) => x.id === link.pid && (!link.name || low(x.name) === low(link.name))); if (p) return { team: t, p }; }
+    for (const t of live) { const p = t.roster.find((x) => x.id === link.pid); if (p) return { team: t, p }; }
+  }
   const t0 = db.teams && db.teams[link.team];
   const here = t0 && t0.roster.find((x) => x.id === link.pid);
   if (here) return { team: t0, p: here };
@@ -96,13 +102,23 @@ function playerGames(db, link) {
   const who = findPlayer(db, link);
   if (!who) return [];
   const name = low(who.p.name), pay = payTable(db);
-  const unique = Object.values(db.teams || {}).flatMap((t) => t.roster).filter((p) => low(p.name) === name).length <= 1;
-  const txs = (db.transactions || []).filter((tx) => tx.date && ['trade', 'signing', 'release'].includes(tx.type))
+  // After the switch to 4 teams, an old game is worked out exactly as before: his team then is the archived team that
+  // still lists him (its roster is frozen), with only the old teams' trades. New games use the live teams.
+  const four = !!(db.league && db.league.format === 4), all = Object.values(db.teams || {});
+  const isOld = (g) => four && (g.era === 'two-team' || !!db.teams[g.home]?.archived || !!db.teams[g.away]?.archived);
+  const pool = (old) => (four ? all.filter((t) => !!t.archived === old) : all);
+  const uniq = (old) => pool(old).flatMap((t) => t.roster).filter((p) => low(p.name) === name).length <= 1;
+  const unique = uniq(false), uniqueOld = four ? uniq(true) : unique;
+  const allTx = (db.transactions || []).filter((tx) => tx.date && ['trade', 'signing', 'release'].includes(tx.type))
     .sort((a, b) => b.date.localeCompare(a.date) || (b.id || 0) - (a.id || 0));
+  const oldTx = (tx) => !!db.teams[tx.team]?.archived || !!db.teams[tx.team2]?.archived;
+  const txs = four ? allTx.filter((tx) => !oldTx(tx)) : allTx, txsOld = four ? allTx.filter(oldTx) : allTx;
+  const oldTeam = four ? all.find((t) => t.archived && t.roster.some((p) => p.id === who.p.id)) || null : null;
   const out = [];
   const games = (db.games || []).filter(isFinal).sort((a, b) => `${a.date || '9'} ${a.time || ''}`.localeCompare(`${b.date || '9'} ${b.time || ''}`));
   for (const g of games) {
-    const team = teamFor(g, name, who.team ? who.team.id : null, txs, unique);
+    const old = isOld(g);
+    const team = old ? teamFor(g, name, oldTeam ? oldTeam.id : null, txsOld, uniqueOld) : teamFor(g, name, who.team ? who.team.id : null, txs, unique);
     if (!team) continue;
     if ((g.out || []).some((k) => k === `${team}|${who.p.id}` || k === `${team}|${link.pid}`)) continue;
     const opp = other(g, team);

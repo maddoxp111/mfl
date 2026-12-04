@@ -11,6 +11,7 @@ const sv = require('./survivor');
 const badges = require('./badges');
 const updates = require('./updates');
 const PP = require('./playerpay');
+const L = require('./league');
 const EMO = require('./emotes');
 
 const app = express();
@@ -234,6 +235,7 @@ function logoFile(t) {
   return L;
 }
 function logo(t, size = 40, cls = '') {
+  if (typeof t.logo === 'string' && t.logo.startsWith('/static/')) return `<img class="logo ${cls}" src="${esc(t.logo)}" alt="${esc(t.name)}" style="width:${size}px;height:${size}px;object-fit:contain" decoding="async">`;
   const L = t.logo && logoFile(t);
   if (L) return `<img class="logo ${cls}" src="/media/logo/${esc(t.id)}-${L.hash}.${L.ext}" alt="${esc(t.name)}" style="width:${size}px;height:${size}px" decoding="async">`;
   return `<span class="logo mono ${cls}" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.32)}px;background:${esc(t.color)};color:${readableOn(t.color)}">${esc(t.abbr)}</span>`;
@@ -2974,7 +2976,7 @@ app.get('/pickem/ticket/:name/:id', async (req, res, next) => {
 });
 
 // ---------- admin ----------
-const adminNav = (cur) => `<div class="seg admin-seg">${[['/admin', 'Games'], ['/admin/game/new', '+ New game'], ['/admin/players', 'Players'], ['/admin/teams', 'Teams'], ['/admin/gta', 'GTA logo'], ['/admin/transactions', 'Transactions'], ['/admin/pickem', "Pick'em"], ['/admin/arcade', 'Arcade'], ['/admin/looks', 'Looks &amp; builds'], ['/admin/moves', 'Moves'], ['/admin/ratings', 'Ratings'], ['/admin/basketball', 'Basketball'], ['/admin/tendencies', 'Tendencies'], ['/admin/bowls', 'Bowls'], ['/admin/ai', 'AI'], ['/admin/scorers', 'Scorers'], ['/admin/roles', 'Captains & reps'], ['/admin/security', 'PIN'], ['/admin/logout', 'Log out']].map(([h, n]) => `<a class="${cur === h ? 'on' : ''}" href="${h}">${n}</a>`).join('')}</div>`;
+const adminNav = (cur) => `<div class="seg admin-seg">${[['/admin', 'Games'], ['/admin/game/new', '+ New game'], ['/admin/players', 'Players'], ['/admin/teams', 'Teams'], ['/admin/gta', 'GTA logo'], ['/admin/transactions', 'Transactions'], ['/admin/pickem', "Pick'em"], ['/admin/arcade', 'Arcade'], ['/admin/looks', 'Looks &amp; builds'], ['/admin/moves', 'Moves'], ['/admin/ratings', 'Ratings'], ['/admin/basketball', 'Basketball'], ['/admin/tendencies', 'Tendencies'], ['/admin/bowls', 'Bowls'], ['/admin/ai', 'AI'], ['/admin/scorers', 'Scorers'], ['/admin/roles', 'Captains & reps'], ['/admin/four', '4-team switch'], ['/admin/security', 'PIN'], ['/admin/logout', 'Log out']].map(([h, n]) => `<a class="${cur === h ? 'on' : ''}" href="${h}">${n}</a>`).join('')}</div>`;
 const savedMsg = (req) => (req.query.saved ? '<div class="toast">Saved ✓</div>' : '');
 
 app.get('/admin/login', (req, res) => {
@@ -4796,7 +4798,71 @@ function shrinkLogos(db) {
   return changed;
 }
 
-if (require.main === module) {
+// ---------- the switch to the 4-team league (admin) ----------
+// Every account's coins worked out on a db: total and the parts, for the before/after check.
+function coinTable(db, users) {
+  const st = sv.survivorState(db, users, TZ), out = {};
+  for (const u of users) {
+    const a = accountOf(db, u, st), P = a.points || {};
+    out[u.name] = { balance: a.balance, picks: P.picks || 0, lineup: P.fantasy || 0, survivor: P.survivor || 0, player: P.player || 0, extra: (P.arcade || 0) + (P.challenges || 0) + (P.checkins || 0) + (P.achieve || 0) };
+  }
+  return out;
+}
+// Run the switch on a copy and compare every account's coins. Nothing is saved.
+async function fourTeamDryRun(db0, cutover) {
+  const users = await listDocs('users/');
+  const before = coinTable(db0, users);
+  const db1 = JSON.parse(JSON.stringify(db0));
+  const report = L.migrateToFour(db1, { cutover });
+  const after = report.ok ? coinTable(db1, users) : before;
+  const diffs = [];
+  for (const u of users) {
+    const b = before[u.name], x = after[u.name], parts = {};
+    for (const k of Object.keys(b)) if (b[k] !== x[k]) parts[k] = [b[k], x[k]];
+    if (Object.keys(parts).length) diffs.push({ name: u.name, parts });
+  }
+  return { report, users: users.length, diffs, db1 };
+}
+app.get('/admin/four', requireAdmin, async (req, res, next) => {
+  try {
+    const db = load(), cutover = /^\d{4}-\d{2}-\d{2}$/.test(req.query.cutover || '') ? req.query.cutover : L.CUTOVER;
+    let body = '';
+    if (L.isFour(db)) body = `<div class="card"><p><b>Done.</b> The league switched to 4 teams on ${esc(db.league.migratedAt || '')} (first game day ${esc(db.league.cutover)}).</p></div>`;
+    else {
+      const r = await fourTeamDryRun(db, cutover), rep = r.report;
+      const row = (d) => `<tr><td class="l">@${esc(d.name)}</td><td class="l">${Object.entries(d.parts).map(([k, [b, a]]) => `${esc(k)}: ${b.toLocaleString('en-US')} → ${a.toLocaleString('en-US')}`).join('<br>')}</td></tr>`;
+      body = `<div class="card"><div class="card-h"><h2>Dry run</h2><span class="muted sm">nothing saved</span></div>
+        <p>First game day: <b>${esc(cutover)}</b>. Old 2-team games from then on that were still scheduled: <b>${rep.cancelled}</b> (they become postponed, so their picks are refunded). New games: <b>${rep.created}</b>.</p>
+        <p>Players placed: ${rep.moved.length}. ${rep.missing.length ? `<b class="err">Not found: ${esc(rep.missing.join(', '))}</b>` : 'Everyone on the sheet was found.'} ${rep.unplaced.length ? `<b class="err">On the old rosters but not on the sheet: ${esc(rep.unplaced.join(', '))}</b>` : ''}</p>
+        <p>Accounts checked: <b>${r.users}</b>. Accounts whose coins change: <b>${r.diffs.length}</b>${r.diffs.length ? ' (a change only in <b>picks</b> is a refund of an open pick on a replaced game; anything else needs a look before switching)' : ' — nobody\'s coins change.'}</p>
+        ${r.diffs.length ? `<div class="scroll"><table class="tbl"><thead><tr><th class="l">Account</th><th class="l">Before → after</th></tr></thead><tbody>${r.diffs.map(row).join('')}</tbody></table></div>` : ''}
+        <form method="post" action="/admin/four" onsubmit="return confirm('Switch the league to 4 teams now? A full backup is saved first.')"><input type="hidden" name="cutover" value="${esc(cutover)}"><div class="actions"><button class="btn">Switch to the 4-team league</button></div></form></div>`;
+    }
+    res.send(layout(req, '4-team switch', pageHead('Admin', 'Switch to 4 teams', 'Archive the 2-team games, create Nightmare Squad, The Big Boys, The Footballers and M&M, and build the schedule.') + `<div class="wrap">${adminNav('/admin/four')}${savedMsg(req)}${body}</div>`, { ticker: false }));
+  } catch (e) { next(e); }
+});
+app.post('/admin/four', requireAdmin, async (req, res, next) => {
+  try {
+    const db = load();
+    if (L.isFour(db)) return res.redirect('/admin/four');
+    const cutover = /^\d{4}-\d{2}-\d{2}$/.test(req.body.cutover || '') ? req.body.cutover : L.CUTOVER;
+    await putDoc('reverts/pre-four', { at: new Date().toISOString(), db: JSON.parse(JSON.stringify(db)) });
+    const rep = L.migrateToFour(db, { cutover });
+    if (!rep.ok) return res.redirect('/admin/four');
+    await save();
+    res.redirect('/admin/four?saved=1');
+  } catch (e) { next(e); }
+});
+// Local check (never on the server): MFL_FOURTEST=1 node server.js prints the dry run and exits.
+if (process.env.MFL_FOURTEST) {
+  refresh().then(async (db) => {
+    const r = await fourTeamDryRun(db, process.env.MFL_FOURTEST_CUTOVER || L.CUTOVER);
+    console.log(JSON.stringify({ report: { ...r.report, moved: r.report.moved.length }, users: r.users, diffs: r.diffs }, null, 1));
+    process.exit(0);
+  });
+}
+
+if (require.main === module && !process.env.MFL_FOURTEST) {
   refresh().then(async (db) => { const sq = squarePedonLogo(db), a = shrinkLogos(db) || sq, b = degambleAI(db), c = fixNames(db), d = voidNov6(db), e = schoolDays(db); if (a || b || c || d || e) await save(); await revertGiftsOnce(db); await revertArcadeOnce(db); await revertLateOnce(db); await undoPacksOnce(db); await undoWeek1Once(db); await undoWeek1bOnce(db); await undoGta1Once(db); }).catch((e) => console.error(e));
   versusApi.attach(app.listen(PORT, () => console.log(`MFL running on :${PORT}`)));
   scheduleAI(15000); // catch up on anything that changed while the server was down

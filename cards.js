@@ -1268,7 +1268,7 @@ function rolePos(db, t, p) {
     roleMap = new Map();
     const et = pk.effTend(db);
     const named = (s) => (/\bQB\b|QUARTER/.test(s) ? 'QB' : /\b(RB|HB|FB)\b|RUNNING/.test(s) ? 'RB' : /\bWR\b|RECEIV|WIDE|SLOT/.test(s) ? 'WR' : /\bTE\b|TIGHT/.test(s) ? 'TE' : /\b(OL|DL|DE|C|G|T)\b|LINE|CENTER|GUARD|TACKLE|UTIL|RUSH/.test(s) ? 'OL' : null);
-    for (const tm of Object.values(db.teams)) {
+    for (const tm of cardTeams(db)) {
       const left = [];
       for (const pl of tm.roster) { const r = named(String(pl.position || '').toUpperCase()); if (r) roleMap.set(pl.id, r); else left.push(pl); }
       const count = (r) => tm.roster.filter((pl) => roleMap.get(pl.id) === r).length;
@@ -1355,8 +1355,16 @@ function specialtyOf(et, t, p) {
   return /DEF|RUSH|LB|DB|DL|DE|SAFETY|CORNER/i.test(p.position || '') || v.int >= v.td ? 'def' : 'play';
 }
 
+// The rosters that make the cards and answer "which team is he on now": the live teams (4-team league), plus anyone
+// who is only on an archived team. Before the switch this is every team, so nothing changes.
+function cardTeams(db) {
+  const all = Object.values(db.teams), live = all.filter((t) => !t.archived);
+  if (live.length === all.length) return all;
+  const seen = new Set(live.flatMap((t) => t.roster.map((p) => p.id)));
+  return [...live, ...all.filter((t) => t.archived).map((t) => ({ ...t, roster: t.roster.filter((p) => !seen.has(p.id)) })).filter((t) => t.roster.length)];
+}
 function findPlayer(db, pid) {
-  for (const t of Object.values(db.teams)) {
+  for (const t of cardTeams(db)) {
     const p = t.roster.find((x) => x.id === pid);
     if (p) return { t, p };
   }
@@ -1372,11 +1380,11 @@ function makeCard(et, t, p, v) {
 // The full card list, rebuilt only when rosters, tendencies or box scores change.
 let catKey = null, catVal = [], catMap = new Map();
 function catalog(db) {
-  const key = JSON.stringify([Object.values(db.teams).map((t) => [t.id, t.tend, t.roster.map((p) => [p.id, p.name, p.tend, p.position, p.grade, p.tag])]), db.games.map((g) => [g.status, g.homeScore, g.awayScore, (g.events || []).length])]);
-  const artKey = [...new Set(VARIANTS.map((v) => v.art).filter(Boolean))].map((d) => Object.values(db.teams).flatMap((t) => t.roster.filter((p) => gtaArt(p.id, d)).map((p) => p.id)).join(',')).join('|');
+  const key = JSON.stringify([cardTeams(db).map((t) => [t.id, t.tend, t.roster.map((p) => [p.id, p.name, p.tend, p.position, p.grade, p.tag])]), db.games.map((g) => [g.status, g.homeScore, g.awayScore, (g.events || []).length])]);
+  const artKey = [...new Set(VARIANTS.map((v) => v.art).filter(Boolean))].map((d) => cardTeams(db).flatMap((t) => t.roster.filter((p) => gtaArt(p.id, d)).map((p) => p.id)).join(',')).join('|');
   if (key + artKey !== catKey) {
     const et = pk.effTend(db);
-    catVal = Object.values(db.teams).flatMap((t) => t.roster.flatMap((p) => VARIANTS.filter((v) => (!v.only || v.only === p.id) && (!v.art || gtaArt(p.id, v.art))).map((v) => makeCard(et, t, p, v))));
+    catVal = cardTeams(db).flatMap((t) => t.roster.flatMap((p) => VARIANTS.filter((v) => (!v.only || v.only === p.id) && (!v.art || gtaArt(p.id, v.art))).map((v) => makeCard(et, t, p, v))));
     catMap = new Map(catVal.map((c) => [c.id, c]));
     catKey = key + artKey;
   }
@@ -1420,7 +1428,7 @@ function openPack(db, type, taken = new Set(), ctx = {}) {
   }
   if (type === 'starter') {
     // A full Lineup of Base cards, all different players. A league smaller than that fills up with repeats.
-    const players = Object.values(db.teams).flatMap((t) => t.roster.map((p) => p.id));
+    const players = cardTeams(db).flatMap((t) => t.roster.map((p) => p.id));
     for (let i = players.length - 1; i > 0; i--) { const j = rint(i + 1); [players[i], players[j]] = [players[j], players[i]]; }
     const out = players.slice(0, P.cards);
     while (players.length && out.length < P.cards) out.push(players[rint(players.length)]);
@@ -1528,6 +1536,7 @@ function lineupFor(user, g) {
 }
 
 // A user's fantasy results for every final game they had a lineup in.
+const sideOf = (db, g, pid) => [g.home, g.away].find((tid) => (db.teams[tid]?.roster || []).some((p) => p.id === pid)) || null;
 function fantasy(db, user, mvpOf) {
   const games = db.games.filter(isFinal).sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
   const results = [];
@@ -1537,7 +1546,7 @@ function fantasy(db, user, mvpOf) {
     const m = mvpOf ? mvpOf(g) : null;
     const lines = gameLines(db, g, m);
     // Each card keeps its Lineup position (QB, WR2...) for the breakdown.
-    const cards = ids.map((id, i) => ({ c: id && cardInfo(db, id), pos: LINEUP_POS[i] || '' })).filter((x) => x.c).map(({ c, pos }) => ({ c, pos, ...cardScore(c, lines[c.t.id + '|' + c.pid]) }));
+    const cards = ids.map((id, i) => ({ c: id && cardInfo(db, id), pos: LINEUP_POS[i] || '' })).filter((x) => x.c).map(({ c, pos }) => ({ c, pos, ...cardScore(c, lines[(g.home === c.t.id || g.away === c.t.id ? c.t.id : sideOf(db, g, c.pid) || c.t.id) + '|' + c.pid]) }));
     const total = Math.round(cards.reduce((s, x) => s + x.pts, 0));
     results.push({ g, cards, total });
   }

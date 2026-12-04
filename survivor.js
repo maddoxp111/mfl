@@ -13,7 +13,8 @@ function scored(db, g, team, pid) {
   if (!p) return false;
   return (g.events || []).some((e) => e.type === 'TD' && e.team === team && (e.player || '').toLowerCase() === p.name.toLowerCase());
 }
-const teamOf = (db, pid) => Object.values(db.teams).find((t) => t.roster.some((p) => p.id === pid))?.id;
+const teamOf = (db, pid) => (Object.values(db.teams).find((t) => !t.archived && t.roster.some((p) => p.id === pid)) || Object.values(db.teams).find((t) => t.roster.some((p) => p.id === pid)))?.id;
+const sideOf = (db, g, pid) => [g.home, g.away].find((tid) => (db.teams[tid]?.roster || []).some((p) => p.id === pid)) || null;
 
 function survivorState(db, users, tz) {
   const now = pk.nowLocal(tz);
@@ -47,7 +48,7 @@ function survivorState(db, users, tz) {
       for (const name of alive) {
         const u = users.find((x) => x.name === name);
         const pid = entry(u)?.picks?.[g.id];
-        const team = pid && teamOf(db, pid);
+        const team = pid && sideOf(db, g, pid); // his side in this game (old games: their frozen rosters)
         results[name] = !pid ? { pid: null, res: 'nopick' } : team && pk.isOut(g, team, pid) ? { pid, res: 'out' } : team && scored(db, g, team, pid) ? { pid, res: 'safe' } : { pid, res: 'miss' };
       }
       const missed = Object.keys(results).filter((k) => results[k].res === 'miss' || results[k].res === 'nopick');
