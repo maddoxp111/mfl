@@ -12,6 +12,7 @@ const badges = require('./badges');
 const updates = require('./updates');
 const PP = require('./playerpay');
 const L = require('./league');
+let LP = null; // leaguepages.js, mounted below
 const EMO = require('./emotes');
 
 const app = express();
@@ -45,6 +46,8 @@ function adminPasswordOk(p) {
 }
 const TZ = process.env.TZ_LEAGUE || 'America/Chicago';
 const VENUE = 'Wildcat Stadium';
+// Where a game is played: the 4-team league's two fields, or the stadium for the old games.
+const venueOf = (g) => (g && g.era === 'four-team' ? L.fieldName(g) : VENUE);
 
 // The site's one address. Every page names it in <link rel="canonical">, and robots.txt / sitemap.xml use it.
 const SITE_URL = (process.env.SITE_URL || 'https://www.metcalffootballleague.com').replace(/\/+$/, '');
@@ -294,7 +297,7 @@ function playLine(db, g, e) {
 }
 const playTag = (e) => (e.type === 'TD' ? ['td', 'Touchdown'] : e.type === 'INT' ? ['int', 'Interception'] : e.type === 'PEN' && PENALTIES[e.pen] ? ['pen', `Flag: ${e.pen === 'PI' ? 'PI' : PENALTIES[e.pen]}`] : [STATS[e.type].tag, STATS[e.type].label]);
 function gameLabel(db, g) {
-  if (g.type === 'playoff') return bowlName(db, g.bowl);
+  if (g.type === 'playoff') return L.bracketLabel(g) || bowlName(db, g.bowl);
   if (g.type === 'exhibition') return 'Exhibition';
   return '';
 }
@@ -442,7 +445,7 @@ function icon(name) {
 const tickDate = (d) => `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(d + 'T12:00:00Z').getUTCDay()]} ${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
 function ticker(db) {
   const t = today();
-  const sorted = db.games.filter((g) => g.date).sort((a, b) => a.date.localeCompare(b.date));
+  const sorted = L.currentGames(db).filter((g) => g.date).sort((a, b) => a.date.localeCompare(b.date) || String(a.time).localeCompare(String(b.time)));
   let idx = sorted.findIndex((g) => g.date >= t);
   if (idx === -1) idx = sorted.length;
   const slice = sorted.slice(Math.max(0, idx - 4), idx + 8);
@@ -461,7 +464,7 @@ function gameCard(db, g, opts = {}) {
   return `<a class="gc ${g.status}" href="/games/${g.id}" style="--a:${esc(a.color)};--b:${esc(b.color)}">
     <div class="gc-head"><span class="gc-date">${opts.noDate ? '' : esc(shortDate(g.date))}</span>${lbl ? `<span class="tag ${g.type}">${esc(lbl)}</span>` : ''}${statusBadge(g)}</div>
     ${side(a, g.homeScore)}${side(b, g.awayScore)}
-    <div class="gc-foot"><span>${icon('pin')} ${VENUE}</span>${isFinal(g) && boxStatus(g) !== 'complete' ? `<span class="gc-box">Box score ${boxStatus(g)}</span>` : ''}${g.reason && (g.status === 'postponed' || g.type === 'exhibition') ? `<span class="gc-reason">${esc(g.reason)}</span>` : ''}</div>
+    <div class="gc-foot"><span>${icon('pin')} ${esc(venueOf(g))}</span>${isFinal(g) && boxStatus(g) !== 'complete' ? `<span class="gc-box">Box score ${boxStatus(g)}</span>` : ''}${g.reason && (g.status === 'postponed' || g.type === 'exhibition') ? `<span class="gc-reason">${esc(g.reason)}</span>` : ''}</div>
   </a>`;
 }
 
@@ -487,7 +490,7 @@ const SITE_NOTICE = { id: 'notice-nov6-fairplay', first: true, wait: 5, button: 
 const SITE_DESC = 'Metcalf Football League (MFL): a student-made fan site for a middle school flag football league at Wildcat Stadium, with the schedule, scores, standings and player stats, plus a just-for-fun prediction game, player cards and football games played with free play coins.';
 function layout(req, title, body, opts = {}) {
   const db = load();
-  const teams = Object.values(db.teams);
+  const teams = L.liveTeams(db);
   const admin = adminSession(req);
   const user = currentUser(req);
   const scorer = !admin && isScorer(req);
@@ -511,9 +514,9 @@ ${req.res && req.res.statusCode >= 400 ? '<meta name="robots" content="noindex">
   <button class="burger" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')"><span></span><span></span></button>
   <nav class="nav">
     <div class="dd ${on(['/schedule', '/scores', '/games'])}"><button>Games ${icon('chev')}</button><div class="dd-m">
-      <a href="/schedule">${icon('cal')} Schedule</a><a href="/scores">${icon('clock')} Scores</a><a href="/history">${icon('swap')} Head-to-Head</a></div></div>
+      <a href="/schedule">${icon('cal')} Schedule</a><a href="/scores">${icon('clock')} Scores</a><a href="/history">${icon('swap')} Head-to-Head</a>${L.isFour(db) ? `<a href="/standings">${icon('chart')} Standings</a><a href="/archive">${icon('clock')} Archive</a>` : ''}</div></div>
     <div class="dd ${on(['/playoffs'])}"><button>Playoffs ${icon('chev')}</button><div class="dd-m">
-      ${db.bowls.map((b) => `<a href="/playoffs/${b.slug}">${icon('trophy')} ${esc(b.name)}</a>`).join('')}</div></div>
+      ${L.isFour(db) ? `<a href="/playoffs">${icon('trophy')} Playoff picture</a>` : ''}${db.bowls.map((b) => `<a href="/playoffs/${b.slug}">${icon('trophy')} ${esc(b.name)}</a>`).join('')}</div></div>
     <div class="dd ${on(['/teams'])}"><button>Teams ${icon('chev')}</button><div class="dd-m">
       ${teams.map((t) => `<a href="/teams/${t.id}">${logo(t, 22)} ${esc(teamFull(t))}</a>`).join('')}<a href="/transactions">${icon('swap')} Transactions</a></div></div>
     <div class="dd ${on(['/stats', '/records', '/cards'])}"><button>Stats ${icon('chev')}</button><div class="dd-m">
@@ -601,7 +604,7 @@ function heroResult(db, g) {
   return `<a class="hero" href="/games/${g.id}" style="--a:${esc(a.color)};--b:${esc(b.color)}">
     <div class="hero-txt"><div class="kicker">${esc(gameLabel(db, g) || 'Final')} · ${esc(longDate(g.date))}</div>
       <h1>${wt ? `${esc(wt.name)} beat ${esc(lt.name)} ${hi}–${lo}` : `${esc(a.name)} and ${esc(b.name)} tie ${hi}–${lo}`}</h1>
-      <p>${(() => { const m = gameMvp(db, g); return m ? `MVP: ${esc(m.name)} (${esc(m.line)}).` : tds.length ? `${tds.length} touchdown${tds.length > 1 ? 's' : ''} at ${VENUE}.` : `At ${VENUE}.`; })()} <span class="link">Recap & box score ${icon('arrow')}</span></p></div>
+      <p>${(() => { const m = gameMvp(db, g); return m ? `MVP: ${esc(m.name)} (${esc(m.line)}).` : tds.length ? `${tds.length} touchdown${tds.length > 1 ? 's' : ''} at ${esc(venueOf(g))}.` : `At ${esc(venueOf(g))}.`; })()} <span class="link">Recap & box score ${icon('arrow')}</span></p></div>
     <div class="hero-board">
       <div class="hb-team ${w && w !== a.id ? 'dim' : ''}">${logo(a, 72)}<b>${esc(a.abbr)}</b></div>
       <div class="hb-score"><span class="${w && w !== a.id ? 'dim' : ''}">${g.homeScore}</span><i>–</i><span class="${w && w !== b.id ? 'dim' : ''}">${g.awayScore}</span></div>
@@ -623,7 +626,7 @@ function heroNext(db, g, kicker) {
   return `<a class="hero" href="/games/${g.id}" style="--a:${esc(a.color)};--b:${esc(b.color)}">
     <div class="hero-txt"><div class="kicker">${esc(kicker)}${gameLabel(db, g) ? ' · ' + esc(gameLabel(db, g)) : ''}</div>
       <h1>${esc(a.name)} vs ${esc(b.name)}</h1>
-      <p>${icon('cal')} ${esc(longDate(g.date))} &nbsp; ${icon('clock')} ${time12(g.time)} &nbsp; ${icon('pin')} ${VENUE}</p>${countdown(g)}</div>
+      <p>${icon('cal')} ${esc(longDate(g.date))} &nbsp; ${icon('clock')} ${time12(g.time)} &nbsp; ${icon('pin')} ${esc(venueOf(g))}</p>${countdown(g)}</div>
     <div class="hero-board">
       <div class="hb-team">${logo(a, 72)}<b>${esc(a.abbr)}</b><small>${record(teamStats(db, a.id))}</small></div>
       <div class="hb-score vs"><i>VS</i></div>
@@ -638,11 +641,11 @@ app.get('/', async (req, res, next) => {
   const t = today();
   const lastW = weeklyWinners(await leaderboard(db)).at(-1);
   const mw = (db.midweek || []).at(-1);
-  const dated = db.games.filter((g) => g.date).sort((a, b) => a.date.localeCompare(b.date));
+  const dated = L.currentGames(db).filter((g) => g.date).sort((a, b) => a.date.localeCompare(b.date) || String(a.time).localeCompare(String(b.time)));
   const lastFinal = [...dated].reverse().find(isFinal);
   const upcoming = dated.filter((g) => g.date >= t && g.status !== 'final' && g.status !== 'postponed');
   const next = upcoming[0];
-  const teams = Object.values(db.teams);
+  const teams = L.liveTeams(db);
 
   let hero = '';
   if (next && next.date === t) hero = heroNext(db, next, 'Game Day');
@@ -652,14 +655,14 @@ app.get('/', async (req, res, next) => {
   const [A, B] = teams;
   const sA = teamStats(db, A.id), sB = teamStats(db, B.id);
   const totalW = sA.w + sB.w;
-  const standings = `<div class="card"><div class="card-h"><h2>Standings</h2><a href="/stats/team">Team stats ${icon('arrow')}</a></div>
+  const standings = L.isFour(db) ? LP.standingsCard(db) : `<div class="card"><div class="card-h"><h2>Standings</h2><a href="/stats/team">Team stats ${icon('arrow')}</a></div>
     ${[[A, sA], [B, sB]].sort((x, y) => y[1].w - x[1].w || x[1].l - y[1].l).map(([tm, s], i) => `<a class="stand" href="/teams/${tm.id}"><span class="rank">${i + 1}</span>${logo(tm, 36)}<div class="stand-n"><b>${esc(tm.name)}</b><small>${esc(tm.city)}</small></div><div class="formguide">${s.form.map((f) => `<i class="${f.r}">${f.r}</i>`).join('')}</div><b class="rec">${record(s)}</b></a>`).join('')}
     <div class="race"><div style="width:${totalW ? (sA.w / totalW) * 100 : 50}%;background:${esc(A.color)}"></div><div style="flex:1;background:${esc(B.color)}"></div></div>
     <div class="race-l"><span>${esc(A.abbr)} ${sA.w}W</span><span>Season series</span><span>${sB.w}W ${esc(B.abbr)}</span></div></div>`;
 
-  const bowls = db.bowls.map((b) => ({ b, g: db.games.find((g) => g.bowl === b.slug) })).filter(({ g }) => g);
-  const road = `<div class="card"><div class="card-h"><h2>Road to the Super Bowl</h2></div><ol class="road">
-    ${bowls.map(({ b, g }) => { const wn = winner(g); return `<li class="${isFinal(g) ? 'done' : ''}"><a href="/playoffs/${b.slug}"><span class="road-dot"></span><div><b>${esc(b.name)}</b><small>${esc(g.date ? shortDate(g.date) : 'Date TBD')}</small></div>${wn ? `<span class="road-w">${logo(db.teams[wn], 22)} ${esc(db.teams[wn].abbr)}</span>` : ''}</a></li>`; }).join('')}
+  const bowls = db.bowls.map((b) => ({ b, g: L.currentGames(db).find((g) => g.bowl === b.slug) })).filter(({ g }) => g);
+  const road = `<div class="card"><div class="card-h"><h2>Road to the Super Bowl</h2>${L.isFour(db) ? `<a href="/playoffs">Playoff picture ${icon('arrow')}</a>` : ''}</div><ol class="road">
+    ${bowls.map(({ b, g }) => { const wn = L.isFour(db) && !b.playoff ? null : winner(g); return `<li class="${isFinal(g) ? 'done' : ''}"><a href="/playoffs/${b.slug}"><span class="road-dot"></span><div><b>${esc(b.name)}</b><small>${esc(g.date ? shortDate(g.date) : 'Date TBD')}</small></div>${wn ? `<span class="road-w">${logo(db.teams[wn], 22)} ${esc(db.teams[wn].abbr)}</span>` : ''}</a></li>`; }).join('')}
   </ol></div>`;
 
   const recent = [...dated].reverse().filter(isFinal).slice(0, 4);
@@ -689,22 +692,22 @@ app.get('/', async (req, res, next) => {
 
 app.get('/schedule', (req, res) => {
   const db = load();
-  const months = [...new Set(db.games.filter((g) => g.date).map((g) => g.date.slice(0, 7)))].sort();
+  const months = [...new Set(L.currentGames(db).filter((g) => g.date).map((g) => g.date.slice(0, 7)))].sort();
   const t = today().slice(0, 7);
   const cur = months.includes(req.query.month) ? req.query.month : months.includes(t) ? t : months[0];
-  const games = db.games.filter((g) => g.date?.startsWith(cur)).sort((a, b) => a.date.localeCompare(b.date));
-  const tbd = db.games.filter((g) => !g.date);
-  res.send(layout(req, 'Schedule', pageHead('2026–27 Season', 'Schedule', `Mon, Tue, Thu &amp; Fri · 12:35 PM · ${VENUE}`) +
+  const games = L.currentGames(db).filter((g) => g.date?.startsWith(cur)).sort((a, b) => a.date.localeCompare(b.date) || String(a.time).localeCompare(String(b.time)));
+  const tbd = L.currentGames(db).filter((g) => !g.date);
+  res.send(layout(req, 'Schedule', pageHead('2026–27 Season', 'Schedule', L.isFour(db) ? 'Every school day · 12:35 PM · two games, one on each field' : `Mon, Tue, Thu &amp; Fri · 12:35 PM · ${VENUE}`) +
     `<div class="wrap">${monthTabs('/schedule', months, cur)}${dayGroups(db, games)}${tbd.length ? `<section class="day"><h3>Date TBD</h3><div class="grid-cards">${tbd.map((g) => gameCard(db, g, { noDate: true })).join('')}</div></section>` : ''}</div>`));
 });
 
 app.get('/scores', (req, res) => {
   const db = load();
   const t = today();
-  const played = db.games.filter((g) => g.date && (g.date <= t || g.status !== 'scheduled'));
+  const played = L.currentGames(db).filter((g) => g.date && (g.date <= t || g.status !== 'scheduled'));
   const months = [...new Set(played.map((g) => g.date.slice(0, 7)))].sort();
   const cur = months.includes(req.query.month) ? req.query.month : months[months.length - 1];
-  const games = played.filter((g) => g.date.startsWith(cur || '')).sort((a, b) => b.date.localeCompare(a.date));
+  const games = played.filter((g) => g.date.startsWith(cur || '')).sort((a, b) => b.date.localeCompare(a.date) || String(a.time).localeCompare(String(b.time)));
   res.send(layout(req, 'Scores', pageHead('2026–27 Season', 'Scores') +
     `<div class="wrap">${months.length ? monthTabs('/scores', months, cur) : ''}${dayGroups(db, games) || '<p class="muted">No scores yet.</p>'}</div>`));
 });
@@ -761,7 +764,7 @@ app.get('/games/:id', (req, res) => {
 
   res.send(layout(req, `${a.name} vs ${b.name}`, `
     <section class="gh" style="--a:${esc(a.color)};--b:${esc(b.color)}"><div class="wrap">
-      <div class="gh-meta">${lbl ? `<span class="tag ${g.type}">${esc(lbl)}</span>` : ''}<span>${icon('cal')} ${esc(longDate(g.date))}${g.date ? ' · ' + time12(g.time) : ''}</span><span>${icon('pin')} ${VENUE}</span></div>
+      <div class="gh-meta">${lbl ? `<span class="tag ${g.type}">${esc(lbl)}</span>` : ''}<span>${icon('cal')} ${esc(longDate(g.date))}${g.date ? ' · ' + time12(g.time) : ''}</span><span>${icon('pin')} ${esc(venueOf(g))}</span></div>
       <div class="gh-row">
         <a href="/teams/${a.id}" class="gh-team ${w && w !== a.id ? 'dim' : ''}">${logo(a, 96)}<b>${esc(a.name)}</b><small>${esc(a.city)} · ${record(teamStats(db, a.id))}</small></a>
         <div class="gh-mid">${center}</div>
@@ -832,8 +835,8 @@ const BOWL_THEMES = {
 function hypeBowl(db) {
   const d = pk.nowLocal(TZ).slice(0, 10);
   for (const b of db.bowls) {
-    const g = db.games.find((x) => x.bowl === b.slug);
-    if (!g || !g.date || g.status === 'postponed') continue;
+    const g = L.currentGames(db).find((x) => x.bowl === b.slug);
+    if (!g || !g.date || g.status === 'postponed' || (L.isFour(db) && !b.playoff)) continue;
     if (d >= addDays(g.date, -7) && d <= addDays(g.date, 1)) return { b, g, th: BOWL_THEMES[b.slug] || { cls: 'super', fx: ['⭐'], tag: 'MFL Postseason' } };
   }
   return null;
@@ -847,7 +850,7 @@ function hypeBanner(db, cur) {
     ? `${wn ? `<b>${esc(db.teams[wn].name)} win the ${esc(b.name)}!</b>` : `<b>${esc(b.name)} ends in a tie!</b>`}<span>${esc(A.abbr)} ${g.homeScore}–${g.awayScore} ${esc(B.abbr)}</span>`
     : st === 'wait' ? `<b>${esc(b.name)}</b><span>${esc(A.abbr)} vs ${esc(B.abbr)} · Final score coming soon</span>`
     : st === 'live'
-      ? `<b><i class="hb-live"></i>${esc(b.name)} is ON</b><span>${esc(A.abbr)} vs ${esc(B.abbr)} · ${VENUE}</span>`
+      ? `<b><i class="hb-live"></i>${esc(b.name)} is ON</b><span>${esc(A.abbr)} vs ${esc(B.abbr)} · ${esc(venueOf(g))}</span>`
       : `<b>${esc(b.name)}</b><span>${esc(A.abbr)} vs ${esc(B.abbr)} · ${g.date === today() ? 'Today' : esc(shortDate(g.date))} ${time12(g.time)} · <span class="hb-cd" data-ts="${kickoffTs(g)}"></span></span>`;
   return `<a class="hype-bar ${th.cls}" href="/playoffs/${b.slug}"><span class="hb-fx" aria-hidden="true">${th.fx[0]}</span><span class="hb-msg">${msg}</span><span class="hb-go">${st === 'final' ? 'Recap' : st === 'wait' ? 'Matchup' : 'Pregame show'} ${icon('arrow')}</span></a>`;
 }
@@ -911,8 +914,9 @@ function bowlShow(db, b, g, req) {
     ${open ? `<a class="card show-pick" href="/pickem">${icon('coin')}<div><b>Lock in your ${esc(b.name)} picks</b><span>Winner, player TDs and combos with your MFL coins. Picks lock at kickoff.</span></div>${icon('arrow')}</a>` : ''}
   </div>`;
 }
-app.get('/playoffs/:slug', (req, res) => {
+app.get('/playoffs/:slug', (req, res, next) => {
   const db = load();
+  if (L.isFour(db)) return next(); // leaguepages.js: bowl days and the Super Bowl
   const b = db.bowls.find((x) => x.slug === req.params.slug);
   if (!b) return res.status(404).send(layout(req, 'Not Found', pageHead('404', 'Bowl not found')));
   const g = db.games.find((x) => x.bowl === b.slug);
@@ -972,7 +976,7 @@ app.get('/teams/:id', (req, res) => {
     ${TR ? `<p>${esc(TR.text)}</p>` : '<p class="muted">No recap yet. Tap below to write one.</p>'}
     ${msg ? `<p class="muted sm">${msg}</p>` : ''}
     ${ai.apiKey() ? `<form method="post" action="/teams/${tm.id}/recap" class="recap-go"><button class="btn sm ghost" ${wait ? 'disabled' : ''} onclick="this.textContent='Writing…'">${icon('swap')} ${wait ? `Regenerate in ${Math.ceil(wait / 60000)} min` : 'Regenerate'}</button></form>` : ''}</div>` : '';
-  res.send(layout(req, teamFull(tm), `
+  res.send(layout(req, teamFull(tm), `${tm.archived ? `<div class="wrap"><p class="muted">${icon('clock')} <b>Archive.</b> This team played the first half of the season; its roster is shown as it was. <a href="/archive">Back to the Archive</a></p></div>` : ''}
     <section class="th-hero" style="--a:${esc(tm.color)};--b:${esc(tm.color2)}"><div class="wrap">${logo(tm, 132, 'big')}
       <div><div class="kicker">${esc(tm.city)}</div><h1>${esc(tm.name)}</h1>
       <div class="th-stats"><div><b>${record(s)}</b><small>Record</small></div><div><b>${s.pf}</b><small>Points</small></div><div><b>${s.td}</b><small>TDs</small></div><div><b>${s.int}</b><small>INTs</small></div><div><b>${s.streak || '–'}</b><small>Streak</small></div></div></div></div></section>
@@ -994,8 +998,9 @@ app.get('/teams/:id', (req, res) => {
     </div>`));
 });
 
-app.get('/stats/team', (req, res) => {
+app.get('/stats/team', (req, res, next) => {
   const db = load();
+  if (L.isFour(db)) return next(); // leaguepages.js: the four teams
   const [A, B] = Object.values(db.teams);
   const sA = teamStats(db, A.id), sB = teamStats(db, B.id);
   const per = (n, gp) => (gp ? +(n / gp).toFixed(1) : 0);
@@ -1073,7 +1078,7 @@ app.get('/players/:team/:pid', (req, res) => {
   const tm = db.teams[req.params.team];
   const p = tm?.roster.find((x) => x.id === req.params.pid);
   if (!p) {
-    const moved = Object.values(db.teams).find((t) => t.roster.some((x) => x.id === req.params.pid));
+    const moved = L.currentTeamOf(db, req.params.pid)?.t;
     if (moved) return res.redirect(`/players/${moved.id}/${req.params.pid}`);
     return res.status(404).send(layout(req, 'Not Found', pageHead('404', 'Player not found')));
   }
@@ -1156,8 +1161,12 @@ function oddsBtn(db, g, m, cls = '') {
   return `<button type="button" class="ob ${cls}" data-game="${g.id}" data-key="${esc(m.key)}" data-label="${esc(m.label)}" data-m="${m.odds}" data-match="${esc(matchName(db, g))}"><span>${esc(m.label)}</span><b>${oddsTxt(m.odds)}</b></button>`;
 }
 function openGames(db) {
-  const g = pk.nextGame(db, TZ);
-  return g ? [g] : [];
+  return pk.openGames(db, TZ);
+}
+// Two games kick off together (4-team league): tabs to switch between their picks.
+function slotTabs(db, open, cur) {
+  if (open.length < 2) return '';
+  return `<div class="seg">${open.map((x) => `<a class="${x.id === cur.id ? 'on' : ''}" href="/pickem?game=${esc(x.id)}">${esc(matchName(db, x))} · ${esc(L.fieldName(x))}</a>`).join('')}</div>`;
 }
 
 // Pick slip: lives in the browser until submitted; the server re-prices every pick.
@@ -1569,13 +1578,13 @@ app.get('/picks/:team/:pid', async (req, res, next) => {
     const t = db.teams[req.params.team];
     const p = t?.roster.find((x) => x.id === req.params.pid);
     if (!p) {
-      const moved = Object.values(db.teams).find((x) => x.roster.some((y) => y.id === req.params.pid));
+      const moved = L.currentTeamOf(db, req.params.pid)?.t;
       return moved ? res.redirect(`/picks/${moved.id}/${req.params.pid}`) : res.status(404).send(layout(req, 'Not Found', pageHead("Pick'em", 'Player not found')));
     }
     const name = currentUser(req);
     const { user } = await loadAccount(db, name);
-    const g = pk.nextGame(db, TZ);
-    const plays = g && (g.home === t.id || g.away === t.id);
+    const g = pk.openGames(db, TZ).find((x) => x.home === t.id || x.away === t.id) || null; // the game of the open slot he is in
+    const plays = !!g;
     const role = playerRole(db, t, p);
     const r = ratings(db).find((x) => x.t.id === t.id && x.p.id === p.id);
     const hero = `<section class="bf-hero" style="--c:${esc(t.color)};--c2:${esc(t.color2)}"><div class="wrap">
@@ -1620,7 +1629,7 @@ app.get('/pick-links', (req, res) => {
   const db = load();
   res.set('X-Robots-Tag', 'noindex, nofollow');
   res.send(layout(req, 'Player Pick Links', pageHead("Pick'em", 'Player Pick Links', 'Hidden page. Copy any player\'s link and send it to them.') + `<div class="wrap">
-    ${Object.values(db.teams).map((t) => `<div class="card"><div class="card-h"><h2 class="th">${logo(t, 28)} ${esc(t.name)}</h2></div><div class="links">
+    ${L.liveTeams(db).map((t) => `<div class="card"><div class="card-h"><h2 class="th">${logo(t, 28)} ${esc(t.name)}</h2></div><div class="links">
       ${t.roster.map((p) => `<div class="lk">${avatar(t, p, 40)}<div><b>${esc(p.name)}</b><a href="${betForUrl(t, p)}" class="lk-url" data-path="${betForUrl(t, p)}">${betForUrl(t, p)}</a></div><button type="button" class="btn sm" onclick="mflCopy(this)">Copy link</button></div>`).join('')}
     </div></div>`).join('')}
   </div>
@@ -1641,12 +1650,13 @@ app.get('/pickem', async (req, res, next) => {
     const name = currentUser(req);
     const { user, acct } = await loadAccount(db, name);
     const board = (await leaderboard(db)).slice(0, 8);
-    const g = pk.nextGame(db, TZ);
+    const slotGames = pk.openGames(db, TZ);
+    const g = slotGames.find((x) => x.id === String(req.query.game)) || slotGames[0] || null;
     const side = `
       ${dailyCard(user)}
       ${user && acct.pending ? `<div class="card"><div class="card-h"><h2>Your open picks</h2><a href="/pickem/me">All ${icon('arrow')}</a></div>${acct.bets.filter((b) => b.status === 'pending').slice(-3).reverse().map((b) => betCard(db, b, { owner: name })).join('')}</div>` : ''}
       <div class="card"><div class="card-h"><h2>Leaderboard</h2><a href="/pickem/leaderboard">Full ${icon('arrow')}</a></div>${board.length ? `<ol class="lb">${board.map((u, i) => `<li class="${u.name === name ? 'me' : ''}"><span class="rank">${i + 1}</span><a href="/pickem/u/${esc(u.name)}"><b>@${esc(u.name)}</b></a><small>${u.won}W-${u.lost}L</small>${coins(u.balance)}</li>`).join('')}</ol>` : '<p class="muted">Nobody yet. Be first!</p>'}</div>
-      <div class="card"><div class="card-h"><h2>How it works</h2></div><ul class="how"><li>Everyone starts with <b>${pk.START_COINS.toLocaleString()} coins</b>.</li><li>Only the <b>next game</b> is open. Picks lock at <b>12:31</b>, and the next game opens right then.</li><li>Tap a pick to add it to your slip. Two or more picks make a <b>combo</b>.</li><li>No unders or "player does badly" picks, so nobody can win by throwing a game.</li></ul><a href="/pickem/rules">Full rules ${icon('arrow')}</a></div>`;
+      <div class="card"><div class="card-h"><h2>How it works</h2></div><ul class="how"><li>Everyone starts with <b>${pk.START_COINS.toLocaleString()} coins</b>.</li><li>Only the <b>next game</b> is open (when two games kick off together, both are). Picks lock at <b>12:31</b>, and the next game opens right then.</li><li>Tap a pick to add it to your slip. Two or more picks make a <b>combo</b>.</li><li>No unders or "player does badly" picks, so nobody can win by throwing a game.</li></ul><a href="/pickem/rules">Full rules ${icon('arrow')}</a></div>`;
 
     if (!g) {
       return res.send(layout(req, "Pick'em", pickHead(user, acct) + `<div class="wrap">${pickNav('/pickem', name)}
@@ -1671,7 +1681,7 @@ app.get('/pickem', async (req, res, next) => {
     for (const x of m.list) (groups[x.group] = groups[x.group] || []).push(x);
     const gameBets = ['Margin', 'Total points', 'Team points', 'Winning margin', 'Exact margin', 'Specials', 'Turnovers'].filter((n) => groups[n]).map((n) => `<details class="card mk"><summary><h2>${n}</h2><span class="muted sm">${groups[n].length} picks</span>${icon('chev')}</summary><div class="obs">${groups[n].map((x) => oddsBtn(db, g, x)).join('')}</div></details>`).join('');
 
-    res.send(layout(req, "Pick'em", pickHead(user, acct) + `<div class="wrap">${pickNav('/pickem', name)}
+    res.send(layout(req, "Pick'em", pickHead(user, acct) + `<div class="wrap">${pickNav('/pickem', name)}${slotTabs(db, slotGames, g)}
       <section class="ng" style="--a:${esc(A.color)};--b:${esc(B.color)}">
         <div class="ng-top"><span class="kicker">${icon('fire')} Next game${gameLabel(db, g) ? ' · ' + esc(gameLabel(db, g)) : ''}</span><a class="ng-when" href="/games/${g.id}">${esc(shortDate(g.date))} · ${time12(g.time)} ${icon('arrow')}</a></div>
         <div class="ng-match">
@@ -1948,7 +1958,9 @@ app.get('/pickem/logout', (req, res) => { res.setHeader('Set-Cookie', `${USER_CO
 app.get('/stats/players', (req, res) => {
   const db = load();
   const rows = [];
-  for (const tm of Object.values(db.teams)) for (const p of tm.roster) {
+  const seenP = new Set();
+  for (const tm of [...L.liveTeams(db), ...Object.values(db.teams).filter((t) => t.archived)]) for (const p of tm.roster) {
+    if (seenP.has(p.id)) continue; seenP.add(p.id);
     const s = playerStats(db, tm, p);
     rows.push({ tm, p, ...s, total: s.td + s.ptd + s.int, gp: s.log.length });
   }
@@ -1969,8 +1981,9 @@ app.get('/stats/players', (req, res) => {
 });
 
 // ---------- head-to-head ----------
-app.get('/history', (req, res) => {
+app.get('/history', (req, res, next) => {
   const db = load();
+  if (L.isFour(db)) return next(); // leaguepages.js: head-to-head matrix
   const [A, B] = Object.values(db.teams);
   const games = db.games.filter(isFinal).sort((a, b) => a.date.localeCompare(b.date));
   const real = games.filter((g) => g.type !== 'exhibition');
@@ -2139,7 +2152,7 @@ app.get('/robots.txt', (req, res) => {
 app.get('/sitemap.xml', (req, res) => {
   const db = load();
   const paths = ['/', '/about', '/schedule', '/scores', '/history', '/stats/team', '/stats/players', '/stats/rankings', '/records', '/transactions', '/cards', '/midweek', '/analyst', '/updates', '/coins', '/pickem', '/pickem/rules', '/pickem/leaderboard', '/arcade', '/career',
-    ...Object.keys(db.teams).map((id) => `/teams/${id}`), ...(db.bowls || []).map((b) => `/playoffs/${b.slug}`)];
+    ...L.liveTeams(db).map((t) => `/teams/${t.id}`), ...(L.isFour(db) ? ['/playoffs', '/standings', '/archive'] : []), ...(db.bowls || []).map((b) => `/playoffs/${b.slug}`)];
   res.type('application/xml').set('Cache-Control', 'public, max-age=3600').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${paths.map((p) => `<url><loc>${esc(SITE_URL + p)}</loc></url>`).join('\n')}\n</urlset>\n`);
 });
 app.get('/favicon.ico', (req, res) => res.redirect(301, '/static/mfl-logo.webp'));
@@ -2148,7 +2161,7 @@ app.get('/favicon.ico', (req, res) => res.redirect(301, '/static/mfl-logo.webp')
 app.get('/calendar.ics', (req, res) => {
   const db = load();
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MFL//Schedule//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:MFL Games', `X-WR-TIMEZONE:${TZ}`];
-  for (const g of db.games) {
+  for (const g of L.currentGames(db)) {
     if (!g.date) continue;
     const [h, mi] = (g.time || '12:35').split(':').map(Number);
     const start = `${g.date.replace(/-/g, '')}T${String(h).padStart(2, '0')}${String(mi).padStart(2, '0')}00`;
@@ -2158,7 +2171,7 @@ app.get('/calendar.ics', (req, res) => {
     const score = isFinal(g) ? ` (${a.abbr} ${g.homeScore}–${g.awayScore} ${b.abbr})` : g.status === 'postponed' ? ' (POSTPONED)' : '';
     lines.push('BEGIN:VEVENT', `UID:mfl-game-${g.id}@mfl`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`,
       `DTSTART;TZID=${TZ}:${start}`, `DTEND;TZID=${TZ}:${end}`,
-      `SUMMARY:${gameLabel(db, g) ? gameLabel(db, g) + ': ' : ''}${a.name} vs ${b.name}${score}`, `LOCATION:${VENUE}`, 'END:VEVENT');
+      `SUMMARY:${gameLabel(db, g) ? gameLabel(db, g) + ': ' : ''}${a.name} vs ${b.name}${score}`, `LOCATION:${venueOf(g)}`, 'END:VEVENT');
   }
   lines.push('END:VCALENDAR');
   res.set({ 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': 'inline; filename="mfl.ics"' }).send(lines.join('\r\n'));
@@ -2211,7 +2224,7 @@ function recap(db, g) {
   const W = w ? db.teams[w] : null, L = w ? db.teams[w === a.id ? b.id : a.id] : null;
   const hi = Math.max(g.homeScore, g.awayScore), lo = Math.min(g.homeScore, g.awayScore), margin = hi - lo;
   const lbl = gameLabel(db, g);
-  const where = `${lbl ? `in the ${lbl === 'Exhibition' ? 'exhibition' : lbl}` : ''} at ${VENUE}`.trim();
+  const where = `${lbl ? `in the ${lbl === 'Exhibition' ? 'exhibition' : lbl}` : ''} at ${venueOf(g)}`.trim();
   const how = !W ? 'battled to a' : margin >= 21 ? 'rolled past' : margin >= 14 ? 'pulled away from' : lo === 0 ? 'shut out' : 'edged';
   const out = [];
   out.push(W ? `The ${W.name} ${how} the ${L.name} ${hi}–${lo} ${where}.` : `The ${a.name} and ${b.name} ${how} ${hi}–${lo} tie ${where}.`);
@@ -2355,7 +2368,7 @@ function aiRatingsInput(db) {
   const et = pk.effTend(db), base = statRatings(db);
   const games = db.games.filter(isFinal).sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
   return {
-    teams: Object.values(db.teams).map((t) => { const s = teamStats(db, t.id); return { name: t.name, record: record(s), points_for: s.pf, points_against: s.pa, tendencies: { offense: et.team(t, 'off'), defense: et.team(t, 'def'), interceptions: et.team(t, 'int') } }; }),
+    teams: L.liveTeams(db).map((t) => { const s = teamStats(db, t.id); return { name: t.name, record: record(s), points_for: s.pf, points_against: s.pa, tendencies: { offense: et.team(t, 'off'), defense: et.team(t, 'def'), interceptions: et.team(t, 'int') } }; }),
     players: base.map((x) => {
       const s = playerStats(db, x.t, x.p);
       return {
@@ -2624,7 +2637,7 @@ async function genMidweek(date) {
   const input = {
     covering: { from_after: from, through: date },
     games: db.games.filter((g) => isFinal(g) && inWin(g.date)).sort((a, b) => a.date.localeCompare(b.date)).map((g) => aiGame(db, g)),
-    standings: Object.values(db.teams).map((t) => ({ team: t.name, record: record(teamStats(db, t.id)) })),
+    standings: L.liveTeams(db).map((t) => ({ team: t.name, record: record(teamStats(db, t.id)) })),
     power_rankings_top10: now.slice(0, 10).map((x) => ({ name: x.p.name, team: x.t.name, rating: x.r })),
     rating_movers: movers,
     pickem_top: pickem, pickem_biggest_wins: bigWins, card_pulls: pulls,
@@ -2661,7 +2674,7 @@ function analystInput(db) {
   const next = pk.nextGame(db, TZ), m = next ? pk.markets(db, next) : null;
   return {
     today: today(),
-    standings: Object.values(db.teams).map((t) => { const s = teamStats(db, t.id); return { team: teamFull(t), record: record(s), points_for: s.pf, points_against: s.pa, streak: s.streak || null }; }),
+    standings: L.liveTeams(db).map((t) => { const s = teamStats(db, t.id); return { team: teamFull(t), record: record(s), points_for: s.pf, points_against: s.pa, streak: s.streak || null }; }),
     power_rankings: ratings(db).map((x) => ({ name: x.p.name, team: x.t.name, rating: x.r, ...(x.ai ? { take: x.ai } : {}), td: x.td, td_passes: x.pass, ints: x.int, threw_ints: x.picked, mvps: x.mvp })),
     games: db.games.filter(isFinal).sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`)).slice(0, 20).map((g) => aiGame(db, g)),
     next_game: next ? { date: next.date, matchup: matchName(db, next), ai_preview: next.aiPreview?.text, pickem_win_chance: m ? { [db.teams[next.home].name]: Math.round((m.byKey[`ml:${next.home}`]?.p || 0) * 100) + '%', [db.teams[next.away].name]: Math.round((m.byKey[`ml:${next.away}`]?.p || 0) * 100) + '%' } : null, top_player_picks: m ? m.list.filter((x) => x.key.startsWith('ptd:')).sort((a, b) => b.p - a.p).slice(0, 6).map((x) => ({ pick: x.label, chance: Math.round(x.p * 100) + '%' })) : [] } : null,
@@ -2766,7 +2779,7 @@ app.get('/cards', (req, res) => {
   const db = load();
   const all = ratings(db);
   res.send(layout(req, 'Trading Cards', pageHead('2026–27 Season', 'Trading Cards', 'Every MFL player. Ratings and stats update after every game. Tap a card to share it.') + `<div class="wrap">
-    ${Object.values(db.teams).map((t) => `<div class="cards-team"><h2 class="th">${logo(t, 30)} ${esc(t.name)}</h2><div class="cards-grid">${all.filter((x) => x.t.id === t.id).map((x) => tradingCard(db, x)).join('')}</div></div>`).join('')}
+    ${L.liveTeams(db).map((t) => `<div class="cards-team"><h2 class="th">${logo(t, 30)} ${esc(t.name)}</h2><div class="cards-grid">${all.filter((x) => x.t.id === t.id).map((x) => tradingCard(db, x)).join('')}</div></div>`).join('')}
   </div>`));
 });
 
@@ -2976,7 +2989,7 @@ app.get('/pickem/ticket/:name/:id', async (req, res, next) => {
 });
 
 // ---------- admin ----------
-const adminNav = (cur) => `<div class="seg admin-seg">${[['/admin', 'Games'], ['/admin/game/new', '+ New game'], ['/admin/players', 'Players'], ['/admin/teams', 'Teams'], ['/admin/gta', 'GTA logo'], ['/admin/transactions', 'Transactions'], ['/admin/pickem', "Pick'em"], ['/admin/arcade', 'Arcade'], ['/admin/looks', 'Looks &amp; builds'], ['/admin/moves', 'Moves'], ['/admin/ratings', 'Ratings'], ['/admin/basketball', 'Basketball'], ['/admin/tendencies', 'Tendencies'], ['/admin/bowls', 'Bowls'], ['/admin/ai', 'AI'], ['/admin/scorers', 'Scorers'], ['/admin/roles', 'Captains & reps'], ['/admin/four', '4-team switch'], ['/admin/security', 'PIN'], ['/admin/logout', 'Log out']].map(([h, n]) => `<a class="${cur === h ? 'on' : ''}" href="${h}">${n}</a>`).join('')}</div>`;
+const adminNav = (cur) => `<div class="seg admin-seg">${[['/admin', 'Games'], ['/admin/game/new', '+ New game'], ['/admin/players', 'Players'], ['/admin/teams', 'Teams'], ['/admin/gta', 'GTA logo'], ['/admin/transactions', 'Transactions'], ['/admin/pickem', "Pick'em"], ['/admin/arcade', 'Arcade'], ['/admin/looks', 'Looks &amp; builds'], ['/admin/moves', 'Moves'], ['/admin/ratings', 'Ratings'], ['/admin/basketball', 'Basketball'], ['/admin/tendencies', 'Tendencies'], ['/admin/bowls', 'Bowls'], ['/admin/ai', 'AI'], ['/admin/scorers', 'Scorers'], ['/admin/roles', 'Captains & reps'], ['/admin/league', 'League & schedule'], ['/admin/four', '4-team switch'], ['/admin/security', 'PIN'], ['/admin/logout', 'Log out']].map(([h, n]) => `<a class="${cur === h ? 'on' : ''}" href="${h}">${n}</a>`).join('')}</div>`;
 const savedMsg = (req) => (req.query.saved ? '<div class="toast">Saved ✓</div>' : '');
 
 app.get('/admin/login', (req, res) => {
@@ -3450,7 +3463,7 @@ app.post('/admin/scorers/remove', requireAdmin, async (req, res) => {
 // (no entry) is his default from emotes.js. The page previews a player's avatar doing the picked move.
 app.get('/admin/moves', requireAdmin, (req, res) => {
   const db = load(), moves = Object.entries(EMO.EMOTES), picked = db.avatarMoves || {};
-  const rows = Object.values(db.teams).map((tm) => `<div class="card"><div class="card-h"><h2 class="th">${logo(tm, 26)} ${esc(teamFull(tm))}</h2></div><div class="mv-list">
+  const rows = L.liveTeams(db).map((tm) => `<div class="card"><div class="card-h"><h2 class="th">${logo(tm, 26)} ${esc(teamFull(tm))}</h2></div><div class="mv-list">
     ${tm.roster.map((p) => { const def = EMO.defaultFor(db, p), cur = Object.prototype.hasOwnProperty.call(picked, p.id) && EMO.isMove(picked[p.id]) ? picked[p.id] : '', av = avatar3d(db, tm, p); delete av.emote; delete av.emoteName;
       return `<div class="mv-row" data-pid="${esc(p.id)}" data-av="${esc(JSON.stringify(av))}">${avatar(tm, p, 38)}<div class="mv-name"><b>${esc(p.name)}</b><small>${cur ? 'Picked' : 'Auto'}</small></div>
         <select name="m:${esc(p.id)}" aria-label="Move for ${esc(p.name)}"><option value="" data-move="${esc(def)}">Auto: ${esc(EMO.EMOTES[def])}</option>${moves.map(([id, n]) => `<option value="${esc(id)}" ${id === cur ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
@@ -3565,7 +3578,7 @@ app.post('/admin/gta', requireAdmin, async (req, res) => {
 app.get('/admin/teams', requireAdmin, (req, res) => {
   const db = load();
   res.send(layout(req, 'Teams', pageHead('Admin', 'Edit Teams') + `<div class="wrap">${adminNav('/admin/teams')}${savedMsg(req)}
-    ${Object.values(db.teams).map((t) => `<form method="post" action="/admin/teams/${t.id}" class="card form">
+    ${L.liveTeams(db).map((t) => `<form method="post" action="/admin/teams/${t.id}" class="card form">
       <h3 class="th">${logo(t, 44)} ${esc(teamFull(t))}</h3>
       <div class="fgrid">
         <label>Prefix<input name="city" value="${esc(t.city)}"></label>
@@ -3619,7 +3632,7 @@ app.post('/admin/teams/:id', requireAdmin, async (req, res) => {
 app.get('/admin/players', requireAdmin, (req, res) => {
   const db = load();
   res.send(layout(req, 'Players', pageHead('Admin', 'Players', 'Click a player to edit their bio, photo, number, position and the Lineup positions he likes to play. Add or remove players under Teams.') + `<div class="wrap">${adminNav('/admin/players')}${savedMsg(req)}
-    ${Object.values(db.teams).map((tm) => `<div class="card"><div class="card-h"><h2 class="th">${logo(tm, 28)} ${esc(teamFull(tm))}</h2></div><div class="roster">
+    ${L.liveTeams(db).map((tm) => `<div class="card"><div class="card-h"><h2 class="th">${logo(tm, 28)} ${esc(teamFull(tm))}</h2></div><div class="roster">
       ${tm.roster.map((p) => `<a class="pl" href="/admin/players/${tm.id}/${p.id}">${avatar(tm, p, 46)}<div><b>${esc(p.name)}${irBadge(p)}</b><small>${p.photo ? '' : 'No photo · '}${p.bio ? 'Has bio' : 'No bio'}</small>${prefList(p).length ? `<span class="pref-tags">${prefList(p).map((x) => `<i>${x}</i>`).join('')}</span>` : '<small class="pref-none">No positions set</small>'}</div></a>`).join('')}
     </div></div>`).join('')}</div>`, { ticker: false }));
 });
@@ -3920,14 +3933,15 @@ app.post('/admin/players/:team/:pid', requireAdmin, async (req, res) => {
 // ---------- admin: transactions ----------
 app.get('/admin/transactions', requireAdmin, (req, res) => {
   const db = load();
-  const teams = Object.values(db.teams);
-  const [A, B] = teams;
+  const teams = L.liveTeams(db);
+  const A = teams.find((t) => t.id === req.query.a) || teams[0], B = teams.find((t) => t.id === req.query.b && t.id !== A.id) || teams.find((t) => t.id !== A.id);
   const pick = (t, name) => `<div class="pickp"><h4>${logo(t, 22)} ${esc(t.name)}</h4>${t.roster.map((p) => `<label class="chk"><input type="checkbox" name="${name}" value="${esc(p.id)}"> ${esc(p.name)} <small class="muted">${esc(tagName(p.tag))}</small></label>`).join('')}</div>`;
   const txs = [...(db.transactions || [])].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
   res.send(layout(req, 'Transactions', pageHead('Admin', 'Transactions', 'Trades move players between rosters (photos, bios and stats go with them).') + `<div class="wrap">${adminNav('/admin/transactions')}${savedMsg(req)}
     ${req.query.err ? `<p class="err">${esc(req.query.err)}</p>` : ''}
+    <form method="get" class="card form"><div class="fgrid"><label>Team A<select name="a">${teams.map((t) => `<option value="${t.id}" ${t.id === A.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label><label>Team B<select name="b">${teams.map((t) => `<option value="${t.id}" ${t.id === B.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label></div><div class="actions"><button class="btn ghost">Choose the two teams</button></div></form>
     <form method="post" class="card form">
-      <div class="card-h"><h2>Log a trade</h2></div><input type="hidden" name="type" value="trade">
+      <div class="card-h"><h2>Log a trade</h2></div><input type="hidden" name="type" value="trade"><input type="hidden" name="teamA" value="${esc(A.id)}"><input type="hidden" name="teamB" value="${esc(B.id)}">
       <div class="trade-grid">${pick(A, 'outA')}<div class="trade-x">${icon('swap')}</div>${pick(B, 'outB')}</div>
       <div class="fgrid trade-plays">
         <label>${esc(A.name)} first plays<input type="number" name="firstA" min="0" max="99" value="0" inputmode="numeric"></label>
@@ -3950,9 +3964,10 @@ app.get('/admin/transactions', requireAdmin, (req, res) => {
         <label>Date<input type="date" name="date" value="${today()}"></label><label>Note<input name="note"></label>
         <div class="actions"><button class="btn ghost danger" onclick="return confirm('Remove this player from the roster?')">Release</button></div></form>
       <form method="post" class="card form"><div class="card-h"><h2>Fix a roster mistake</h2></div><input type="hidden" name="type" value="fix">
-        <p class="muted sm">Moves a player to the other team without posting a transaction. Use it when someone was put on the wrong team.</p>
-        <label>Player<select name="player">${teams.map((t) => `<optgroup label="${esc(t.name)} → move to ${esc(teams.find((x) => x.id !== t.id)?.name || '')}">${t.roster.map((p) => `<option value="${t.id}|${esc(p.id)}">${esc(p.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
-        <div class="actions"><button class="btn">Move to the other team</button></div></form>
+        <p class="muted sm">Moves a player to another team without posting a transaction. Use it when someone was put on the wrong team.</p>
+        <label>Player<select name="player">${teams.map((t) => `<optgroup label="${esc(t.name)}">${t.roster.map((p) => `<option value="${t.id}|${esc(p.id)}">${esc(p.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
+        <label>Move to<select name="to">${teams.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></label>
+        <div class="actions"><button class="btn">Move to that team</button></div></form>
       <form method="post" class="card form"><div class="card-h"><h2>Other news</h2></div><input type="hidden" name="type" value="note">
         <label>Team (optional)<select name="team"><option value="">—</option>${teams.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></label>
         <label>What happened<input name="note" required></label><label>Date<input type="date" name="date" value="${today()}"></label>
@@ -3992,7 +4007,8 @@ app.post('/admin/transactions', requireAdmin, async (req, res) => {
     return p.name;
   }).filter(Boolean);
   if (b.type === 'trade') {
-    const [A, B] = Object.values(db.teams);
+    const A = db.teams[b.teamA], B = db.teams[b.teamB];
+    if (!A || !B || A === B) return fail('Pick two different teams.');
     const outA = arr(b.outA), outB = arr(b.outB);
     // first/last plays each side sends, never more than the team has left
     const la = playsLeft(db, A.id), lb = playsLeft(db, B.id);
@@ -4021,7 +4037,7 @@ app.post('/admin/transactions', requireAdmin, async (req, res) => {
     t.roster.splice(i, 1);
   } else if (b.type === 'fix') {
     const [tid, pid] = String(b.player || '').split('|');
-    const from = db.teams[tid], to = Object.values(db.teams).find((t) => t.id !== tid);
+    const from = db.teams[tid], to = db.teams[b.to] && db.teams[b.to].id !== tid ? db.teams[b.to] : null;
     if (!from || !to || !move(from, to, [pid]).length) return fail('Player not found.');
     await save();
     return res.redirect('/admin/transactions?saved=1');
@@ -4050,7 +4066,7 @@ app.post('/admin/transactions/:id/delete', requireAdmin, async (req, res) => {
 // ---------- admin: team captains & reps ----------
 app.get('/admin/roles', requireAdmin, (req, res) => {
   const db = load();
-  const teams = Object.values(db.teams);
+  const teams = L.liveTeams(db);
   const roleCol = (t, key, label) => `<h3 class="muted sm">${label}</h3>${(t[key] || []).length ? `<div class="scorer-list">${(t[key] || []).map((n) => `<form method="post" action="/admin/roles/remove" class="scorer"><span>@${esc(n)}</span><input type="hidden" name="team" value="${esc(t.id)}"><input type="hidden" name="name" value="${esc(n)}"><button class="btn sm ghost">Remove</button></form>`).join('')}</div>` : '<p class="muted sm">None yet.</p>'}`;
   res.send(layout(req, 'Captains & reps', pageHead('Admin', 'Captains & reps', 'Link accounts to a team. Captains and reps can propose trades and chat; only a captain accepts or rejects a trade.') + `<div class="wrap">${adminNav('/admin/roles')}${savedMsg(req)}
     ${req.query.err ? `<p class="err">${esc(req.query.err)}</p>` : ''}
@@ -4345,7 +4361,7 @@ function slider(name, v, label, drift = 0, o = {}) {
 }
 app.get('/admin/tendencies', requireAdmin, (req, res) => {
   const db = load();
-  const teams = Object.values(db.teams);
+  const teams = L.liveTeams(db);
   const drift = pk.tendDrift(db);
   const dT = (t, k) => drift.teams[t.id]?.[k] || 0, dP = (t, p, k) => drift.players[t.id + '|' + p.id]?.[k] || 0;
   res.send(layout(req, 'Tendencies', pageHead('Admin', "Pick'em Tendencies", "Slider = your starting point (0 very unlikely, 50 stats only, 100 very likely). After every game it adjusts automatically: up when a player or team produces, down a bit when they don't. The odds use the number after the arrow.") + `<div class="wrap">${adminNav('/admin/tendencies')}${savedMsg(req)}
@@ -4405,6 +4421,9 @@ function ratingOf(db, t, p) {
   require('./trading')(app, funH);
   require('./season')(app, funH);
   require('./cardbook')(app, funH); }
+
+// The 4-team league pages (standings, Playoff picture, Archive, admin schedule tools); the old 2-team pages above step aside.
+LP = require('./leaguepages')(app, { esc, icon, logo, layout, pageHead, gameCard, record, teamFull, shortDate, longDate, time12, load, save, today, requireAdmin, adminNav, TZ, pk, teamStats, gameLabel });
 
 tts.register(app, { currentUser, requireAdmin, load }); // before /arcade/:game
 arcadeApi = require('./arcade')(app, { assetUrl, esc, icon, layout, pk, TZ, load, getDoc, putDoc, listDocs, userKey, currentUser, loadAccount, accountOf, survivorNow, ratingOf, coins, shortDate, requireAdmin, adminNav, pageHead, save, sign });
