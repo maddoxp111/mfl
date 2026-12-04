@@ -957,19 +957,20 @@ module.exports = function fun(app, h) {
       const alive = r.active ? r.alive.includes(name) : !!entry?.joined;
       const used = new Set(Object.values(entry?.picks || {}));
       const g = r.pickGame;
-      const myPick = g && entry?.picks?.[g.id];
+      const slotGames = r.pickSlot || (g ? [g] : []);
+      const myPick = g && sv.pickOf(entry, { all: slotGames });
       const canJoin = name && !entry?.joined && !r.active;
       const pfor = (pid) => { const w = cards.findPlayer(db, pid); return w ? `${avatar(w.t, w.p, 24)} ${esc(w.p.name)}` : '–'; };
       const resTxt = { safe: '✅', miss: '❌', nopick: '⛔ no pick', out: '🟡 out (safe)' };
-      const players = g ? [g.home, g.away].flatMap((tid) => db.teams[tid].roster.map((p) => ({ t: db.teams[tid], p }))) : [];
+      const players = slotGames.flatMap((sg) => [sg.home, sg.away].flatMap((tid) => db.teams[tid].roster.map((p) => ({ t: db.teams[tid], p, sg }))));
       res.send(layout(req, 'Survivor', pickHead(user, acct) + `<div class="wrap">${pickNav('/pickem/survivor', name)}${flash(req)}
         <section class="card sv-hero"><div><span class="kicker">Survivor · Round ${r.n}</span><h2>${r.active ? `${r.alive.length} still alive` : `${r.entrants.length} entered`}</h2>
           <p class="muted">Each game, pick one player who has to score a touchdown. If he doesn't, you're out. You can't use the same player twice in a round. If everyone misses the same game, nobody is out. Last one standing wins <b>${sv.PRIZE} coins</b>. A player ruled out doesn't knock you out.</p></div>
           ${canJoin ? `<form method="post" action="/pickem/survivor/join"><button class="btn">Join Round ${r.n}</button></form>` : !name ? '<a class="btn" href="/pickem/login?next=/pickem/survivor">Log in to play</a>' : r.active && !alive ? '<span class="badge">You\'re out this round</span>' : alive ? `<span class="badge final">You're in</span>` : ''}
         </section>
-        ${alive && g ? `<section class="card"><div class="card-h"><h2>Your pick: ${esc(h.matchName(db, g))}</h2><span class="muted sm">${esc(h.shortDate(g.date))} · locks ${h.time12(pk.lockTime(g))}</span></div>
-          <form method="post" action="/pickem/survivor/pick"><input type="hidden" name="game" value="${esc(g.id)}"><div class="sv-grid">${players.map(({ t, p }) => {
-            const off = used.has(p.id) && myPick !== p.id, out = pk.isOut(g, t.id, p.id);
+        ${alive && g ? `<section class="card"><div class="card-h"><h2>Your pick: ${slotGames.map((sg) => esc(h.matchName(db, sg))).join(' / ')}</h2><span class="muted sm">${esc(h.shortDate(g.date))} · locks ${h.time12(pk.lockTime(g))}</span></div>
+          <form method="post" action="/pickem/survivor/pick"><input type="hidden" name="game" value="${esc(g.id)}"><div class="sv-grid">${players.map(({ t, p, sg }) => {
+            const off = used.has(p.id) && myPick !== p.id, out = pk.isOut(sg, t.id, p.id);
             return `<label class="sv-p ${off || out ? 'off' : ''}"><input type="radio" name="pid" value="${esc(p.id)}" ${myPick === p.id ? 'checked' : ''} ${off || out ? 'disabled' : ''}><span>${avatar(t, p, 30)}<b>${esc(p.name)}</b><small>${off ? 'used' : out ? 'out' : esc(t.abbr)}</small></span></label>`;
           }).join('')}</div><p><button class="btn">Save pick</button></p></form></section>` : ''}
         <div class="home-grid"><div class="col">
@@ -977,7 +978,7 @@ module.exports = function fun(app, h) {
             ${r.history.length ? `<div class="scroll"><table class="tbl"><thead><tr><th class="l">Player</th>${r.history.map((x) => `<th>${esc(h.shortDate(x.g.date))}</th>`).join('')}</tr></thead><tbody>
               ${[...new Set(r.history.flatMap((x) => Object.keys(x.results)))].map((n) => `<tr><td class="l"><b>@${esc(n)}</b>${r.alive.includes(n) ? ' <span class="up">alive</span>' : ''}</td>${r.history.map((x) => { const q = x.results[n]; return `<td>${q ? `${q.pid ? pfor(q.pid) + ' ' : ''}${resTxt[q.res]}` : ''}</td>`; }).join('')}</tr>`).join('')}
             </tbody></table></div>` : `<p class="muted">${r.active ? 'First game hasn\'t been played yet.' : 'The round starts at the next game with at least 2 players in.'}</p>`}
-            ${g && (r.active ? r.alive : r.entrants).length ? `<p class="muted sm">Picked for ${esc(h.shortDate(g.date))}: ${(r.active ? r.alive : r.entrants).map((n) => { const u = users.find((x) => x.name === n); return `@${esc(n)} ${u?.survivor?.[r.n]?.picks?.[g.id] ? '✓' : '…'}`; }).join(' · ')} (picks are revealed when the game locks)</p>` : ''}
+            ${g && (r.active ? r.alive : r.entrants).length ? `<p class="muted sm">Picked for ${esc(h.shortDate(g.date))}: ${(r.active ? r.alive : r.entrants).map((n) => { const u = users.find((x) => x.name === n); return `@${esc(n)} ${sv.pickOf(u?.survivor?.[r.n], { all: slotGames }) ? '✓' : '…'}`; }).join(' · ')} (picks are revealed when the game locks)</p>` : ''}
           </section></div>
           <div class="col"><section class="card"><div class="card-h"><h2>${icon('trophy')} Champions</h2></div>${st.finished.length ? `<ol class="lb">${[...st.finished].reverse().map((f) => `<li><b>Round ${f.n}</b><small>${f.winner ? `@${esc(f.winner)}` : 'No winner'}</small><span class="muted sm">${esc(h.shortDate(f.endGame.date))}</span></li>`).join('')}</ol>` : '<p class="muted">No champions yet.</p>'}</section></div></div>
       </div>`));
@@ -1009,9 +1010,11 @@ module.exports = function fun(app, h) {
     const entry = user.survivor?.[r.n];
     const alive = r.active ? r.alive.includes(name) : !!entry?.joined;
     const pid = String(req.body.pid || '');
-    const team = sv.teamOf(db, pid);
-    const usedElsewhere = Object.entries(entry?.picks || {}).some(([gid, p]) => p === pid && gid !== g.id);
-    if (!alive || !team || ![g.home, g.away].includes(team) || usedElsewhere || pk.isOut(g, team, pid)) return res.redirect('/pickem/survivor?m=bad');
+    const slotGames = r.pickSlot || [g], ids = new Set(slotGames.map((x) => x.id));
+    const ps = sv.slotSide(db, { all: slotGames }, pid); // his game and side in this slot
+    const usedElsewhere = Object.entries(entry?.picks || {}).some(([gid, p]) => p === pid && !ids.has(gid));
+    if (!alive || !ps || usedElsewhere || pk.isOut(ps.g, ps.team, pid)) return res.redirect('/pickem/survivor?m=bad');
+    for (const id of ids) delete entry.picks[id]; // one pick per slot
     entry.picks[g.id] = pid;
     await h.putDoc(h.userKey(name), user);
     res.redirect('/pickem/survivor?m=picked');

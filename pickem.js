@@ -24,13 +24,19 @@ function lockTime(g) {
   const t = h * 60 + m - LOCK_MINUTES;
   return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
 }
-function nextGame(db, tz) {
+// Two games a day (4-team league) kick off in the same slot (same date and time): both open together, with picks for each.
+// Old 2-team games are one per slot, so for them this is the single next game as before.
+function openGames(db, tz) {
   const now = nowLocal(tz);
-  return db.games
+  const games = db.games
     .filter((g) => g.date && g.status === 'scheduled' && now < `${g.date} ${lockTime(g)}`)
-    .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`))[0] || null;
+    .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`) || String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
+  if (!games.length) return [];
+  const slot = (g) => `${g.date} ${g.time}`;
+  return games.filter((g) => slot(g) === slot(games[0]));
 }
-const isOpen = (db, g, tz) => !!g && !g.betsVoid && nextGame(db, tz)?.id === g.id; // a game the commissioner voided takes no picks
+const nextGame = (db, tz) => openGames(db, tz)[0] || null;
+const isOpen = (db, g, tz) => !!g && !g.betsVoid && openGames(db, tz).some((x) => x.id === g.id); // a game the commissioner voided takes no picks
 // The moment picks on a game lock, as a timestamp: its date and lock time on the league clock. The "Picks lock in" countdown
 // and cash-outs both use this, so they always agree.
 function lockAt(g, tz) {
@@ -466,4 +472,4 @@ function mult(dec) {
   return '-' + Math.round(100 / (dec - 1));
 }
 
-module.exports = { CASHOUT_MAX, CASHOUT_MIN, CASHOUT_HOURS, cashoutShare, cashoutQuote, lockAt, isEarly, EARLY_K, COMBO_MAX, potential, follows, offGroups, DEFAULT_OFF, MARKET_GROUPS, isOut, SPREAD, tendDrift, effTend, fmtLine, marginLabel, LOCK_MINUTES, lockTime, nextGame, START_COINS, BAILOUT_COINS, BAILOUT_BELOW, MIN_STAKE, MAX_LEGS, isOpen, markets, legResult, betResult, account, buildBet, validName, hashPin, checkPin, mult, nowLocal };
+module.exports = { CASHOUT_MAX, CASHOUT_MIN, CASHOUT_HOURS, cashoutShare, cashoutQuote, lockAt, isEarly, EARLY_K, COMBO_MAX, potential, follows, offGroups, DEFAULT_OFF, MARKET_GROUPS, isOut, SPREAD, tendDrift, effTend, fmtLine, marginLabel, LOCK_MINUTES, lockTime, nextGame, openGames, START_COINS, BAILOUT_COINS, BAILOUT_BELOW, MIN_STAKE, MAX_LEGS, isOpen, markets, legResult, betResult, account, buildBet, validName, hashPin, checkPin, mult, nowLocal };

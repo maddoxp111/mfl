@@ -147,6 +147,10 @@ function normalize(d) {
 // Anything that changes data reads fresh first (opts.fresh).
 const DB_TTL = 30 * 1000, DOC_TTL = 30 * 1000, LIST_DOC_TTL = 5 * 60 * 1000, LIST_TTL = 10 * 60 * 1000;
 let dbAt = 0;
+// The 4-team Playoffs fill in by themselves: seeds when the regular season ends, later rounds as results come in (league.js).
+// Checked on every load and every save, so a score saved anywhere (admin or the team panel) moves the bracket on.
+function playoffs(d) { try { return require('./league').syncPlayoffsNow(d); } catch (e) { console.error('playoffs:', e.message); return false; } }
+async function settle() { normalize(db); if (playoffs(db)) await save(); return db; }
 async function refresh(opts = {}) {
   if (useBlob) {
     if (db && !opts.fresh && Date.now() - dbAt < DB_TTL) return db;
@@ -156,13 +160,13 @@ async function refresh(opts = {}) {
       db = seed();
       await save();
     }
-    return normalize(db);
+    return settle();
   }
   if (!db) {
     if (!fs.existsSync(FILE) && fs.existsSync(START_BACKUP)) {
       // Brand-new server: start from the bundled backup (rebuilt from the old site).
       await importAll(JSON.parse(fs.readFileSync(START_BACKUP, 'utf8')));
-      return normalize(db);
+      return settle();
     }
     try {
       db = JSON.parse(fs.readFileSync(FILE, 'utf8'));
@@ -172,12 +176,13 @@ async function refresh(opts = {}) {
       await save();
     }
   }
-  return normalize(db);
+  return settle();
 }
 function load() {
   return db;
 }
 async function save() {
+  playoffs(db);
   if (useBlob) { await blobWrite(JSON.stringify(db)); dbAt = Date.now(); return; }
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(FILE + '.tmp', JSON.stringify(db));
