@@ -1,6 +1,5 @@
 // The league pages of the 4-team format: standings, the Playoff picture and live bracket, bowl days, team stats and the
 // head-to-head matrix for four teams, the Archive of the old 2-team league, and the admin "Slide schedule" tool.
-// Pages are plain on purpose (existing styles, simple markup): a later pass restyles everything.
 // Every route here is only used once the league is on the 4-team format (db.league.format 4); before that the old pages in
 // server.js answer (they call next() only when the league is 4-team).
 const L = require('./league');
@@ -23,16 +22,19 @@ module.exports = function mount(app, h) {
     </tbody></table></div>
     <p class="muted sm">Regular season, bowl days included (exhibitions and the Playoffs don't count). Ties in the standings are broken by head-to-head, then point differential, then points scored, then a coin flip.</p>`;
   }
-  // Short standings for the home page.
+  // Standings as glass rows: a win-percentage bar in each team's color.
+  function standingsRows(db, opts = {}) {
+    const rows = L.standings(db), tags = opts.tags ? L.clinchTags(db, rows) : null;
+    return rows.map((r) => `<a class="stand" href="/teams/${esc(r.id)}" style="--c:${esc(r.team.color)}"><span class="rank">${r.rank}</span>${logo(r.team, 38)}<div class="stand-n"><b>${esc(r.team.name)}</b><small>${r.gp ? `${sgn(r.diff)} pts${r.rem ? ' · ' + r.rem + ' to play' : ''}` : `${r.rem} to play`}</small><div class="bar"><i style="width:${r.gp ? Math.max(4, Math.round(r.pct * 100)) : 4}%;background:${esc(r.team.color)}"></i></div></div><b class="rec">${esc(r.record)}<small>${r.gp ? r.pct.toFixed(3).replace(/^0/, '') : '.000'}</small></b></a>${tags && tags[r.id].tags.length ? `<div class="stand-tags">${tags[r.id].tags.map(tagHtml).join(' ')}</div>` : ''}`).join('');
+  }
   function standingsCard(db) {
-    const rows = L.standings(db);
-    return `<div class="card"><div class="card-h"><h2>Standings</h2><a href="/playoffs">Playoff picture ${icon('arrow')}</a></div>
-      ${rows.map((r) => `<a class="stand" href="/teams/${esc(r.id)}"><span class="rank">${r.rank}</span>${logo(r.team, 36)}<div class="stand-n"><b>${esc(r.team.name)}</b><small>${r.diff ? sgn(r.diff) + ' pts' : ''}</small></div><b class="rec">${esc(r.record)}</b></a>`).join('')}</div>`;
+    return `<div class="card"><div class="card-h"><h2>${icon('list')} Standings</h2><a href="/standings">Full table ${icon('arrow')}</a></div>${standingsRows(db)}</div>`;
   }
   app.get('/standings', (req, res) => {
     const db = load();
     if (!four(db)) return res.redirect('/stats/team');
-    res.send(layout(req, 'Standings', pageHead(season, 'Standings') + `<div class="wrap"><div class="card">${standingsTable(db)}</div></div>`));
+    res.send(layout(req, 'Standings', pageHead(season, 'Standings', 'Regular season, bowl days included. All four teams make the <a href="/playoffs">Playoffs</a>.') + `<div class="wrap"><div class="card">${standingsRows(db, { tags: true })}</div>
+      <div class="card"><div class="card-h"><h2>The full table</h2></div>${standingsTable(db, { tags: false })}</div></div>`));
   });
 
   // ---------- bracket drawing ----------
@@ -40,7 +42,7 @@ module.exports = function mount(app, h) {
     const t = s.id && db.teams[s.id];
     const score = g && isFinal(g) ? (k ? g.awayScore : g.homeScore) : '';
     const won = g && isFinal(g) && L.winnerOf(g) === s.id;
-    return t ? `<div class="bk-side ${won ? 'won' : ''}">${s.seed ? `<small>#${s.seed}</small> ` : ''}${tl(t)} <b>${score}</b></div>` : `<div class="bk-side tbd muted">${esc(s.label || 'To be decided')}</div>`;
+    return t ? `<div class="bk-side ${won ? 'won' : ''}" style="border-left:3px solid ${esc(t.color)};padding-left:10px">${s.seed ? `<small>#${s.seed}</small> ` : ''}${tl(t)} <b>${score}</b></div>` : `<div class="bk-side tbd muted">${esc(s.label || 'To be decided')}</div>`;
   };
   const nodeHtml = (db, n) => {
     const g = n.game;
@@ -54,7 +56,7 @@ module.exports = function mount(app, h) {
     return days.map(([name, k]) => {
       const nodes = bv.nodes.filter((n) => n.node.day === k && (!n.node.ifNeeded || bv.ifNeeded || n.game));
       const ifNote = k === 2 && !bv.ifNeeded && !nodes.some((n) => n.node.ifNeeded) ? '<p class="muted sm">If the team that came through the losers bracket wins the Super Bowl, one more game is played the same day: "if necessary".</p>' : '';
-      return `<section class="day"><h3>${name}${dates[k] ? ' · ' + esc(longDate(dates[k])) : ''}</h3><div class="grid-cards">${nodes.map((n) => nodeHtml(db, n)).join('')}</div>${ifNote}</section>`;
+      return `<section class="day"><h3>${name}${dates[k] ? ` <small>${esc(longDate(dates[k]).replace(/, \d{4}$/, ''))}</small>` : ''}</h3><div class="grid-cards">${nodes.map((n) => nodeHtml(db, n)).join('')}</div>${ifNote}</section>`;
     }).join('');
   }
   const champHtml = (db, bv) => {
@@ -73,10 +75,10 @@ module.exports = function mount(app, h) {
     const seedList = bv.seeds.map((id, i) => `<li><b>#${i + 1}</b> ${tl(db.teams[id])}</li>`).join('');
     res.send(layout(req, 'Playoff picture', pageHead(season, 'Playoff picture', 'All four teams make the Playoffs: double elimination, May 18 to 20. The Super Bowl is the last game of the season.') + `<div class="wrap">
       ${champHtml(db, bv)}
-      <div class="card" id="standings"><div class="card-h"><h2>Standings</h2><span class="muted sm">${over ? 'Regular season over' : `About ${Math.round(left)} game${Math.round(left) === 1 ? '' : 's'} left`}</span></div>${standingsTable(db)}</div>
+      <div class="card" id="standings"><div class="card-h"><h2>Standings</h2><span class="muted sm">${over ? 'Regular season over' : `About ${Math.round(left)} game${Math.round(left) === 1 ? '' : 's'} left`}</span></div>${standingsRows(db, { tags: true })}<details class="more-tbl"><summary>Full table</summary>${standingsTable(db, { tags: false })}</details></div>
       <div class="card"><div class="card-h"><h2>${proj ? 'If the season ended today' : 'Playoff seeds'}</h2></div><ol class="plain">${seedList}</ol>
         <p class="muted sm">Day 1 is #1 v #4 and #2 v #3. Day 2: the winners meet, and the two losers play (that loser is out). Day 3: the losers final, then the Super Bowl. A team has to lose twice to be out.</p></div>
-      <h2>${proj ? 'Projected bracket' : 'The bracket'}</h2>
+      <div class="sec-h"><h2>${proj ? 'Projected bracket' : 'The bracket'}</h2></div>
       ${bracketHtml(db, bv)}
       <p class="muted sm">Bowl days are regular games: ${(db.bowls || []).filter((b) => !b.playoff).map((b) => `<a href="/playoffs/${esc(b.slug)}">${esc(b.name)}</a>`).join(' · ')}</p>
     </div>`));
@@ -95,10 +97,10 @@ module.exports = function mount(app, h) {
     const list = b.playoff ? sbGames : games;
     const open = list.some((g) => pk.isOpen(db, g, TZ));
     res.send(layout(req, b.name, pageHead(b.playoff ? 'The Playoffs' : 'Bowl day', b.name, `${date ? esc(longDate(date)) : 'Date TBD'}${b.why ? ' · ' + esc(b.why) : ''}`) + `<div class="wrap">
-      ${b.playoff ? champHtml(db, bv) : '<p class="muted">A bowl day is a regular-season day with a name: both games count in the standings.</p>'}
-      <section class="day"><div class="grid-cards">${list.map((g) => gameCard(db, g, { noDate: true })).join('') || '<p class="muted">The games for this day are not set yet.</p>'}</div></section>
-      ${open ? `<a class="btn" href="/pickem">${icon('coin')} Make picks for ${esc(b.name)}</a>` : ''}
-      ${b.playoff ? `<p><a href="/playoffs">See the full bracket ${icon('arrow')}</a></p>` : `<div class="card"><div class="card-h"><h2>Standings</h2></div>${standingsTable(db, { tags: false })}</div>`}
+      ${b.playoff ? champHtml(db, bv) : '<p class="muted" style="margin-top:0">A bowl day is a regular-season day with a name: both games count in the standings.</p>'}
+      <section class="day"><div class="gc-pair">${list.map((g) => gameCard(db, g, { big: true, noDate: true, noBowl: true })).join('') || '<div class="card"><p class="muted" style="margin:0">The games for this day are not set yet.</p></div>'}</div></section>
+      ${open ? `<p><a class="btn" href="/pickem">${icon('coin')} Make picks for ${esc(b.name)}</a></p>` : ''}
+      ${b.playoff ? `<p><a href="/playoffs">See the full bracket ${icon('arrow')}</a></p>` : `<div class="card"><div class="card-h"><h2>Standings</h2><a href="/standings">Full table ${icon('arrow')}</a></div>${standingsRows(db)}</div>`}
       <div class="card"><div class="card-h"><h2>All bowl days</h2></div><ol class="road">${(db.bowls || []).filter((x) => x.era !== 'two-team').map((x) => `<li class="${x.slug === b.slug ? 'cur' : ''}"><a href="/playoffs/${esc(x.slug)}"><span class="road-dot"></span><div><b>${esc(x.name)}</b><small>${esc(x.date ? shortDate(x.date) : 'Date TBD')}</small></div></a></li>`).join('')}</ol></div>
     </div>`));
   });
@@ -214,5 +216,5 @@ module.exports = function mount(app, h) {
     res.send(layout(req, 'League', pageHead('Admin', 'League & schedule') + `<div class="wrap">${adminNav('/admin/league')}${slideBox(db, r)}${playoffBox(db)}</div>`, { ticker: false }));
   });
 
-  return { standingsCard, standingsTable, bracketHtml };
+  return { standingsCard, standingsRows, standingsTable, bracketHtml };
 };
