@@ -63,7 +63,7 @@ function poisson(lambda, r) {
   do { k++; p *= r(); } while (p > L);
   return k - 1;
 }
-const isFinal = (g) => g.status === 'final' && g.homeScore != null && g.awayScore != null;
+const isFinal = require('./settle').settled; // payouts wait for the score lock (settle.js)
 
 // Per-team scoring history (all finished games, exhibitions included: more data helps).
 function history(db, teamId) {
@@ -85,6 +85,18 @@ function history(db, teamId) {
     }
   }
   return h;
+}
+
+// How often a touchdown goes for two and makes it (good 2-point tries per TD scored in four-team games), with a small prior
+// so a league that has not tried one yet still gets a price. Only used to price the 2-point markets.
+const TWO_PRIOR_RATE = 0.05, TWO_PRIOR_TDS = 8;
+function twoRate(db) {
+  let td = 0, good = 0;
+  for (const g of db.games) {
+    if (!isFinal(g) || g.era !== 'four-team') continue;
+    for (const e of g.events || []) if (e.type === 'TD') { td++; if (e.two === 'good') good++; }
+  }
+  return (good + TWO_PRIOR_RATE * TWO_PRIOR_TDS) / (td + TWO_PRIOR_TDS);
 }
 
 const PRIOR_GAMES = 3, PRIOR_POINTS = 14;
@@ -225,6 +237,10 @@ function allMarkets(db, g) {
     add('Specials', `fl:${t.id}`, `${t.name} score first AND win`, P((s) => s.first === F && s[me] > s[op]), { team: t.id, family: 'win' });
   }
   for (const k of [7, 14]) add('Specials', `both:${k}`, `Both teams score ${k}+`, P((s) => s.a >= k && s.b >= k));
+  // 2-point conversions: a TD may go for two (good = 8 points). Each TD in a simulated game makes it with the league's rate.
+  const q2 = twoRate(db), anyTwo = (n) => 1 - Math.pow(1 - q2, n);
+  add('Specials', 'two:any', 'Any successful 2-pt conversion', sims.reduce((x, s) => x + anyTwo((s.a + s.b) / 7), 0) / N);
+  for (const t of [A, B]) { const [me] = side(t); add('Specials', `two:${t.id}`, `${t.name} score a 2-pt conversion`, sims.reduce((x, s) => x + anyTwo(s[me] / 7), 0) / N, { team: t.id }); }
   for (const t of [A, B]) { const [, , , mi] = side(t); add('Turnovers', `int1:${t.id}`, `${t.name} get an INT`, P((s) => s[mi] >= 1), { team: t.id }); add('Turnovers', `int2:${t.id}`, `${t.name} get 2+ INTs`, P((s) => s[mi] >= 2), { team: t.id }); }
   add('Turnovers', 'bothint', 'Both teams get an INT', P((s) => s.ia >= 1 && s.ib >= 1));
   add('Turnovers', 'int3', '3+ total INTs', P((s) => s.ia + s.ib >= 3));
@@ -308,6 +324,10 @@ function legResult(db, leg) {
       if (!(score(a) > opp(a))) return 'lost';
       if (td) return ok(td.team === a);
       return 'void';
+    }
+    case 'two': { // a good 2-point conversion: by anyone ('any') or by team a
+      const made = (g.events || []).filter((e) => e.type === 'TD' && e.two === 'good' && (a === 'any' || e.team === a));
+      return ok(made.length >= 1);
     }
     case 'last': {
       const tds = (g.events || []).filter((e) => e.type === 'TD');

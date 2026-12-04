@@ -274,7 +274,7 @@ module.exports = function fun(app, h) {
 
   // ---------- last game: what each Lineup card scored, as words and math ----------
   // "10 TD passes × 35 × 1.25 = 438 · win +10". Every Lineup player gets a row, even with 0 points.
-  const STAT_WORDS = { td: ['TD', 'TDs'], pass: ['TD pass', 'TD passes'], int: ['interception', 'interceptions'], catch: ['notable catch', 'notable catches'], sack: ['sack', 'sacks'], pbu: ['pass breakup', 'pass breakups'], flag: ['flag pull', 'flag pulls'], big: ['notable play', 'notable plays'], picked: ['INT thrown', 'INTs thrown'], mvp: ['game MVP', 'game MVPs'], win: ['win', 'wins'] };
+  const STAT_WORDS = { td: ['TD', 'TDs'], two: ['2-pt conversion', '2-pt conversions'], pass: ['TD pass', 'TD passes'], int: ['interception', 'interceptions'], catch: ['notable catch', 'notable catches'], sack: ['sack', 'sacks'], pbu: ['pass breakup', 'pass breakups'], flag: ['flag pull', 'flag pulls'], big: ['notable play', 'notable plays'], picked: ['INT thrown', 'INTs thrown'], mvp: ['game MVP', 'game MVPs'], win: ['win', 'wins'] };
   const pts = (v) => Math.round(v).toLocaleString('en-US');
   const minus = (v) => '−' + pts(Math.abs(v));
   function partMath(c, q) {
@@ -359,7 +359,7 @@ module.exports = function fun(app, h) {
       const inGrid = new Set(shown.map((c) => c.id));
       const bank = mine.filter((c) => !inGrid.has(c.id)).map((c) => cardArt(db, c, { small: true })).join('');
       const S = cards.SCORING;
-      const scoreLine = `TD ${S.td} · TD pass ${S.pass} · INT ${S.int} · sack ${S.sack} · notable catch or play ${S.catch} · breakup ${S.pbu} · flag pull ${S.flag} · MVP ${S.mvp} · win ${S.win} · thrown INT ${S.picked}`;
+      const scoreLine = `TD ${S.td} · 2-pt conversion ${S.two} · TD pass ${S.pass} · INT ${S.int} · sack ${S.sack} · notable catch or play ${S.catch} · breakup ${S.pbu} · flag pull ${S.flag} · MVP ${S.mvp} · win ${S.win} · thrown INT ${S.picked}`;
       const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
       const body = `
         <div class="stats-row">${[['Coins', coins(acct.balance)], ['Cards', `${total}`], ['Collected', `${uniq} / ${all.length}`], ['Won by Lineup', coins(acct.points.fantasy)]].map(([k, v]) => `<div class="card"><small>${k}</small><b>${v}</b></div>`).join('')}</div>

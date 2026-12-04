@@ -13,6 +13,8 @@ const updates = require('./updates');
 const PP = require('./playerpay');
 const L = require('./league');
 let LP = null; // leaguepages.js, mounted below
+const TR = require('./teamroles');
+const lc = TR.lc;
 const EMO = require('./emotes');
 
 const app = express();
@@ -275,6 +277,12 @@ const STATS = {
   PLAY: { key: 'big', label: 'Notable play', short: 'Big plays', tag: 'play', who: 'Who made the play?', by: null, verb: 'makes a notable play' },
 };
 const EV_TYPES = ['TD', 'INT', ...Object.keys(STATS)];
+// A touchdown is 7 points on its own. The team may go for two instead (no 1-point try): good = 8, failed = 6. A TD event carries
+// e.two = 'good' | 'fail' (absent = a plain 7-point TD, which is every touchdown in every old game), with the player who
+// scored or threw the conversion as e.twoBy / e.twoPasser (optional).
+const TD_POINTS = 7, TWO_POINTS = { good: 8, fail: 6 };
+const tdPoints = (e) => (e && Object.hasOwn(TWO_POINTS, e.two) ? TWO_POINTS[e.two] : TD_POINTS);
+const twoGood = (e) => !!e && e.type === 'TD' && e.two === 'good';
 // Penalty flags a play can carry (type PEN, kind in e.pen).
 const PENALTIES = { PI: 'Pass interference', HOLD: 'Holding', GUARD: 'Flag guarding', CONTACT: 'Illegal contact', RUSH: 'Early rush (before 7 bananas)', OFF: 'Offsides', FS: 'False start', FWD: 'Illegal forward pass', DELAY: 'Delay of game', ROUGH: 'Roughing the passer', UNS: 'Unsportsmanlike conduct', OTHER: 'Other' };
 const penName = (k) => PENALTIES[k] || 'a penalty';
@@ -284,7 +292,11 @@ function playLine(db, g, e) {
   const tm = db.teams[e.team], opp = db.teams[otherTeam(g, e.team)];
   const who = `<b>${e.player ? playerLink(tm, e.player) : 'Unknown'}</b>`;
   let txt;
-  if (e.type === 'TD') txt = e.passer ? ` catches a TD pass from <b>${playerLink(tm, e.passer)}</b>` : ' scores a touchdown';
+  if (e.type === 'TD') {
+    txt = e.passer ? ` catches a TD pass from <b>${playerLink(tm, e.passer)}</b>` : ' scores a touchdown';
+    if (e.two === 'good') txt += `, then a <b>2-point conversion is good</b>${e.twoBy ? ` (<b>${playerLink(tm, e.twoBy)}</b>${e.twoPasser ? ` from <b>${playerLink(tm, e.twoPasser)}</b>` : ''})` : ''} for 8`;
+    else if (e.two === 'fail') txt += ', but the 2-point try <b>fails</b> (6)';
+  }
   else if (e.type === 'INT') txt = e.passer ? ` picks off <b>${playerLink(opp, e.passer)}</b>` : ' picks it off';
   else if (e.type === 'PLAY' && e.note) return `${who} <span class="play-what">${esc(e.note)}</span>`;
   else if (e.type === 'PEN') return `${e.player ? who : `<b>${esc(tm.name)}</b>`} flagged for <b>${esc(penName(e.pen))}</b>${e.note ? ` <span class="muted">· ${esc(e.note)}</span>` : ''}`;
@@ -295,7 +307,7 @@ function playLine(db, g, e) {
   }
   return `${who}${txt}${e.note ? ` <span class="muted">· ${esc(e.note)}</span>` : ''}`;
 }
-const playTag = (e) => (e.type === 'TD' ? ['td', 'Touchdown'] : e.type === 'INT' ? ['int', 'Interception'] : e.type === 'PEN' && PENALTIES[e.pen] ? ['pen', `Flag: ${e.pen === 'PI' ? 'PI' : PENALTIES[e.pen]}`] : [STATS[e.type].tag, STATS[e.type].label]);
+const playTag = (e) => (e.type === 'TD' ? ['td', e.two === 'good' ? 'Touchdown + 2-pt' : e.two === 'fail' ? 'Touchdown, 2-pt failed' : 'Touchdown'] : e.type === 'INT' ? ['int', 'Interception'] : e.type === 'PEN' && PENALTIES[e.pen] ? ['pen', `Flag: ${e.pen === 'PI' ? 'PI' : PENALTIES[e.pen]}`] : [STATS[e.type].tag, STATS[e.type].label]);
 function gameLabel(db, g) {
   if (g.type === 'playoff') return L.bracketLabel(g) || bowlName(db, g.bowl);
   if (g.type === 'exhibition') return 'Exhibition';
@@ -327,6 +339,7 @@ function teamStats(db, id) {
     if (g.type === 'playoff') { if (r === 'W') s.pw++; if (r === 'L') s.pl++; }
     for (const e of g.events || []) {
       if (e.type === 'TD') { if (e.team === id) s.td++; else s.tdAllowed++; }
+      if (e.type === 'TD' && e.two && e.team === id) { s.twoTry = (s.twoTry || 0) + 1; if (e.two === 'good') s.twoGood = (s.twoGood || 0) + 1; }
       if (e.type === 'INT') { if (e.team === id) s.int++; else s.intThrown++; }
     }
     results.push({ r, g });
@@ -350,12 +363,12 @@ function playerLeaders(db) {
     if (!name) return;
     const key = team + '|' + name;
     map[key] = map[key] || { team, name, td: 0, ptd: 0, int: 0 };
-    map[key][k]++;
+    map[key][k] = (map[key][k] || 0) + 1; // (two: 2-point conversions, there only once someone has one)
   };
   for (const g of db.games) {
     if (g.status !== 'final') continue; // player stats count exhibitions too
     for (const e of g.events || []) {
-      if (e.type === 'TD') { bump(e.team, e.player, 'td'); bump(e.team, e.passer, 'ptd'); }
+      if (e.type === 'TD') { bump(e.team, e.player, 'td'); bump(e.team, e.passer, 'ptd'); if (twoGood(e)) bump(e.team, e.twoBy, 'two'); }
       else if (e.type === 'INT') bump(e.team, e.player, 'int');
     }
   }
@@ -413,13 +426,6 @@ const requireAdmin = (req, res, next) => {
   if (!pinUnlocked(req)) return res.redirect('/admin/pin' + (req.method === 'GET' && req.originalUrl !== '/admin' ? '?next=' + encodeURIComponent(req.originalUrl) : ''));
   if (req.method === 'GET') setPinCookie(req, res); // using the panel keeps it unlocked
   next();
-};
-// The score panel: site accounts the admin lets score games (result, box score, who didn't play) and nothing else.
-const isScorer = (req) => { const u = currentUser(req); return !!u && (load().scorers || []).includes(u); };
-const requireScorer = (req, res, next) => {
-  if (isScorer(req)) return next();
-  if (!currentUser(req)) return res.redirect('/pickem/login?next=' + encodeURIComponent(req.originalUrl));
-  res.status(403).send(layout(req, 'Score panel', pageHead('Score panel', 'Not on the score panel') + '<div class="wrap"><div class="card"><p>Only accounts the commissioner adds to the score panel can score games.</p></div></div>'));
 };
 
 // ---------- components ----------
@@ -493,7 +499,6 @@ function layout(req, title, body, opts = {}) {
   const teams = L.liveTeams(db);
   const admin = adminSession(req);
   const user = currentUser(req);
-  const scorer = !admin && isScorer(req);
   const cur = req.path;
   const on = (prefixes) => (prefixes.some((p) => cur.startsWith(p)) ? 'on' : '');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -530,8 +535,8 @@ ${req.res && req.res.statusCode >= 400 ? '<meta name="robots" content="noindex">
     <div class="acct-box">${user
       ? `<a class="acct" href="/pickem/me" title="My picks">${icon('user')}<b>@${esc(user)}</b><span class="coins">${icon('coin')}<span data-balance>…</span></span></a><a class="acct-out" href="/pickem/logout">Log out</a>`
       : `<a class="acct" href="/pickem/login?next=${encodeURIComponent(cur.startsWith('/pickem') ? cur : '/pickem')}">Log in</a><a class="acct primary" href="/pickem/signup">Sign up</a>`}
-    ${admin ? '<a class="nav-admin" href="/admin">Admin</a>' : scorer ? `<a class="nav-admin ${on(['/score'])}" href="/score">Score</a>` : ''}
-    ${(() => { const st = user ? staffTeam(db, user) : null; if (!st) return ''; const n = openTrades(db, st.team.id).filter((t) => t.to === st.team.id && st.role === 'captain').length; return `<a class="nav-admin ${on(['/trade'])}" href="/trade">${icon('swap')} Trades${n ? ` <span class="tr-badge">${n}</span>` : ''}</a>`; })()}</div>
+    ${admin ? '<a class="nav-admin" href="/admin">Admin</a>' : ''}
+    ${(() => { const st = user ? TR.staffOf(db, user) : null; if (!st) return ''; const n = TR.offersWaiting(db, user); return `<a class="nav-admin ${on(['/team'])}" href="/team">${icon('swap')} My team${n ? ` <span class="tr-badge">${n}</span>` : ''}</a>`; })()}</div>
   </nav>
 </div></header>
 ${hypeBanner(db, cur)}
@@ -740,15 +745,16 @@ app.get('/games/:id', (req, res) => {
 
   const box = (tm) => {
     const rows = {};
-    const r = (n) => (rows[n] = rows[n] || { td: 0, ptd: 0, int: 0, ...Object.fromEntries(Object.values(STATS).map((st) => [st.key, 0])) });
+    const r = (n) => (rows[n] = rows[n] || { td: 0, ptd: 0, int: 0, two: 0, ...Object.fromEntries(Object.values(STATS).map((st) => [st.key, 0])) });
     for (const e of evs) {
       if (e.team !== tm.id) continue;
+      if (twoGood(e) && e.twoBy) r(e.twoBy).two++;
       if (e.player) r(e.player)[e.type === 'TD' ? 'td' : e.type === 'INT' ? 'int' : STATS[e.type].key]++;
       if (e.type === 'TD' && e.passer) r(e.passer).ptd++;
     }
     const list = Object.entries(rows);
     // Only show the extra stat columns this game actually has.
-    const cols = [['td', 'TD'], ['ptd', 'Pass TD'], ['int', 'INT'], ...Object.values(STATS).map((st) => [st.key, st.short])].filter(([k], i) => i < 3 || list.some(([, x]) => x[k]));
+    const cols = [['td', 'TD'], ['ptd', 'Pass TD'], ['int', 'INT'], ['two', '2-pt'], ...Object.values(STATS).map((st) => [st.key, st.short])].filter(([k], i) => i < 3 || list.some(([, x]) => x[k]));
     const outNames = tm.roster.filter((p) => pk.isOut(g, tm.id, p.id)).map((p) => p.name);
     const pens = evs.filter((e) => e.team === tm.id && e.type === 'PEN');
     const penLine = pens.length ? `<p class="muted sm out-line">Penalties: ${pens.length} (${esc(Object.entries(pens.reduce((o, e) => ((o[e.pen === 'PI' ? 'PI' : penName(e.pen)] = (o[e.pen === 'PI' ? 'PI' : penName(e.pen)] || 0) + 1), o), {})).map(([k, n]) => (n > 1 ? `${k} ×${n}` : k)).join(', '))})</p>` : '';
@@ -958,6 +964,19 @@ app.post('/teams/:id/recap', async (req, res) => {
   try { await genTeamRecap(tm.id); back(''); } catch (e) { console.error('Team recap:', e); back('ai=err'); }
 });
 
+// The captain's announcement and depth chart (set on the team panel, teampanel.js), shown on the team page.
+function teamAnnouncement(tm) {
+  const a = tm.announcement;
+  if (!a || !a.text) return '';
+  return `<div class="card team-ann" id="announcement"><div class="card-h"><h2>${icon('star')} Team announcement</h2><span class="muted sm">${a.at ? esc(shortDate(a.at.slice(0, 10))) : ''}</span></div><p>${esc(a.text)}</p></div>`;
+}
+function depthChart(tm) {
+  const d = tm.depth;
+  if (!d) return '';
+  const rows = PREF_POS.map(([k, n]) => [n, (d[k] || []).map((pid) => tm.roster.find((p) => p.id === pid)).filter(Boolean)]).filter(([, ps]) => ps.length);
+  if (!rows.length) return '';
+  return `<div class="card team-depth"><div class="card-h"><h2>Depth chart</h2></div><div class="scroll"><table class="tbl"><thead><tr><th class="l">Position</th><th class="l">Starter</th><th class="l">Backups</th></tr></thead><tbody>${rows.map(([n, ps]) => `<tr><td class="l">${esc(n)}</td><td class="l">${playerLink(tm, ps[0].name)}</td><td class="l">${ps.slice(1).map((p) => playerLink(tm, p.name)).join(', ') || '–'}</td></tr>`).join('')}</tbody></table></div></div>`;
+}
 app.get('/teams/:id', (req, res) => {
   const db = load();
   const tm = db.teams[req.params.id];
@@ -982,10 +1001,12 @@ app.get('/teams/:id', (req, res) => {
       <div class="th-stats"><div><b>${record(s)}</b><small>Record</small></div><div><b>${s.pf}</b><small>Points</small></div><div><b>${s.td}</b><small>TDs</small></div><div><b>${s.int}</b><small>INTs</small></div><div><b>${s.streak || '–'}</b><small>Streak</small></div></div></div></div></section>
     <div class="wrap home-grid">
       <div class="col">
+        ${teamAnnouncement(tm)}
         ${recapBox}
         <div class="card"><div class="card-h"><h2>Roster</h2><span class="muted sm">Captain: ${esc(tm.captain)}</span></div><div class="roster">
           ${tm.roster.map((p) => `<a class="pl" href="${playerUrl(tm, p)}">${avatar(tm, p, 46)}<div><b>${p.number ? `<span class="num">#${esc(p.number)}</span> ` : ''}${esc(p.name)}${irBadge(p)}</b><small>${esc([p.position, tagName(p.tag)].filter(Boolean).join(' · '))}</small></div></a>`).join('')}
         </div></div>
+        ${depthChart(tm)}
         <div class="card"><div class="card-h"><h2>Recent Results</h2></div><div class="list">${done.map((g) => gameCard(db, g)).join('') || '<p class="muted">No games yet.</p>'}</div></div>
       </div>
       <div class="col">
@@ -1030,12 +1051,12 @@ app.get('/stats/team', (req, res, next) => {
 // ---------- players ----------
 function playerStats(db, tm, p) {
   const extra = Object.values(STATS).map((st) => st.key);
-  const s = { td: 0, ptd: 0, int: 0, picked: 0, log: [], highlights: [] };
+  const s = { td: 0, ptd: 0, int: 0, picked: 0, two: 0, log: [], highlights: [] };
   for (const k of extra) s[k] = 0;
   const name = p.name.toLowerCase();
   const games = db.games.filter((g) => g.status === 'final').sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   for (const g of games) {
-    const row = { g, td: 0, ptd: 0, int: 0, picked: 0, team: null };
+    const row = { g, td: 0, ptd: 0, int: 0, picked: 0, two: 0, team: null };
     for (const k of extra) row[k] = 0;
     for (const e of g.events || []) {
       // Threw an interception (the INT row's "thrown by" is on the other team).
@@ -1044,6 +1065,7 @@ function playerStats(db, tm, p) {
         if (!row.team || row.team === mine) { row.team = mine; row.picked++; }
         continue;
       }
+      if (twoGood(e) && (e.twoBy || '').toLowerCase() === name && (!row.team || row.team === e.team)) { row.team = e.team; row.two++; } // a 2-point conversion
       const hit = (e.player || '').toLowerCase() === name || (e.type === 'TD' && (e.passer || '').toLowerCase() === name);
       if (!hit || (row.team && row.team !== e.team)) continue;
       row.team = e.team;
@@ -1053,9 +1075,9 @@ function playerStats(db, tm, p) {
       }
       if (e.type === 'TD' && (e.passer || '').toLowerCase() === name) row.ptd++;
     }
-    if (['td', 'ptd', 'int', 'picked', ...extra].some((k) => row[k])) {
+    if (['td', 'ptd', 'int', 'picked', 'two', ...extra].some((k) => row[k])) {
       s.log.push(row);
-      for (const k of ['td', 'ptd', 'int', 'picked', ...extra]) s[k] += row[k];
+      for (const k of ['td', 'ptd', 'int', 'picked', 'two', ...extra]) s[k] += row[k];
     }
   }
   return s;
@@ -1099,7 +1121,7 @@ app.get('/players/:team/:pid', (req, res) => {
         <a class="pp-team" href="/teams/${tm.id}">${logo(tm, 26)} ${esc(teamFull(tm))}</a>
         <h1>${esc(p.name)}</h1>
         <div class="pp-facts">${facts.map(([k, v]) => `<div><small>${k}</small><b>${esc(v)}</b></div>`).join('')}</div>
-        <div class="th-stats">${rt ? `<a class="rt-big ${tier(rt.r)}" href="/players/${tm.id}/${p.id}/card" title="Power rating · see trading card"><b>${rt.r}</b><small>Rating</small></a>` : ''}<div><b>${s.td}</b><small>TDs</small></div><div><b>${s.ptd}</b><small>Pass TDs</small></div><div><b>${s.int}</b><small>INTs</small></div><div><b>${rt ? rt.mvp : 0}</b><small>MVPs</small></div>${Object.values(STATS).filter((st) => s[st.key]).map((st) => `<div><b>${s[st.key]}</b><small>${st.short}</small></div>`).join('')}</div>${rt?.ai ? `<p class="ai-take">${icon('star')} ${esc(rt.ai)}</p>` : ''}
+        <div class="th-stats">${rt ? `<a class="rt-big ${tier(rt.r)}" href="/players/${tm.id}/${p.id}/card" title="Power rating · see trading card"><b>${rt.r}</b><small>Rating</small></a>` : ''}<div><b>${s.td}</b><small>TDs</small></div><div><b>${s.ptd}</b><small>Pass TDs</small></div><div><b>${s.int}</b><small>INTs</small></div><div><b>${rt ? rt.mvp : 0}</b><small>MVPs</small></div>${s.two ? `<div><b>${s.two}</b><small>2-pt conv.</small></div>` : ''}${Object.values(STATS).filter((st) => s[st.key]).map((st) => `<div><b>${s[st.key]}</b><small>${st.short}</small></div>`).join('')}</div>${rt?.ai ? `<p class="ai-take">${icon('star')} ${esc(rt.ai)}</p>` : ''}
         <a class="card-link" href="/players/${tm.id}/${p.id}/card">${icon('star')} View trading card</a> <a class="card-link" href="/picks/${tm.id}/${p.id}">${icon('coin')} Picks for ${esc(p.name.split(' ')[0])}</a>
       </div>
     </div></section>
@@ -1107,7 +1129,7 @@ app.get('/players/:team/:pid', (req, res) => {
       <div class="col">
         <div class="card"><div class="card-h"><h2>Bio</h2></div>${p.bio ? `<div class="bio">${esc(p.bio).replace(/\n{2,}/g, '</p><p>').replace(/\n/g, '<br>').replace(/^/, '<p>')}</p></div>` : '<p class="muted">No bio yet.</p>'}</div>
         <div class="card"><div class="card-h"><h2>Game Log</h2></div>${s.log.length ? `<div class="scroll"><table class="tbl"><thead><tr><th class="l">Date</th><th class="l">Opponent</th><th>Result</th><th>TD</th><th>Pass TD</th><th>INT</th><th>Picked off</th><th class="l">Other</th></tr></thead><tbody>
-          ${s.log.map(({ g, td, ptd, int, picked, team, ...row }) => { const other = Object.values(STATS).filter((st) => row[st.key]).map((st) => `${row[st.key]} ${st.short.toLowerCase()}`).join(', '); const o = opp(g, team); const mine = g.home === team ? g.homeScore : g.awayScore; const theirs = g.home === team ? g.awayScore : g.homeScore; const r = mine > theirs ? 'W' : mine < theirs ? 'L' : 'T';
+          ${s.log.map(({ g, td, ptd, int, picked, team, ...row }) => { const other = [row.two ? `${row.two} 2-pt conv.` : '', ...Object.values(STATS).filter((st) => row[st.key]).map((st) => `${row[st.key]} ${st.short.toLowerCase()}`)].filter(Boolean).join(', '); const o = opp(g, team); const mine = g.home === team ? g.homeScore : g.awayScore; const theirs = g.home === team ? g.awayScore : g.homeScore; const r = mine > theirs ? 'W' : mine < theirs ? 'L' : 'T';
             return `<tr><td class="l"><a href="/games/${g.id}">${esc(shortDate(g.date))}</a>${gameLabel(db, g) ? ` <span class="tag ${g.type}">${esc(gameLabel(db, g))}</span>` : ''}</td><td class="l"><span class="th">${logo(o, 22)} ${esc(o.name)}</span></td><td><span class="res ${r}">${r}</span> ${mine}–${theirs}</td><td>${td || '–'}</td><td>${ptd || '–'}</td><td>${int || '–'}</td><td>${picked ? `<span class="down">${picked}</span>` : '–'}</td><td class="l">${esc(other) || '–'}</td></tr>`; }).join('')}
           </tbody></table></div><p class="muted sm">Totals include exhibition games.</p>` : '<p class="muted">No stats recorded yet.</p>'}</div>
         ${s.highlights.length ? `<div class="card"><div class="card-h"><h2>${icon('fire')} Highlights</h2></div><ol class="plays">${s.highlights.map(({ g, e }) => { const [cls, label] = playTag(e); return `<li style="--c:${esc(tm.color)}"><div><span class="tag ${cls}">${label}</span> <a class="muted sm" href="/games/${g.id}">${esc(shortDate(g.date))}</a><p>${playLine(db, g, e)}</p></div></li>`; }).join('')}</ol></div>` : ''}
@@ -1875,7 +1897,7 @@ app.get('/pickem/rules', async (req, res, next) => {
       <h3>Fair play</h3><p>Picks are about predicting the game, not changing it. If players fix plays for picks (throwing an interception on purpose, letting someone score), the commissioner can void every pick on that game (stakes back, nothing paid, anything already paid taken back), switch whole kinds of picks off, and suspend the accounts involved from Pick'em. ${pk.offGroups(load()).size ? `Right now these picks are off: ${[...pk.offGroups(load())].join(', ')}.` : ''}</p>
       <h3>Players ruled out</h3><p>If the commissioner marks a player as out for a game (even after it's over), every pick on him is cancelled: singles are refunded, and combos drop that pick and count the rest. Results update by themselves.</p>
       <h3>Coins</h3><p>Coins are the only currency. You win them with picks, your Lineup earns them every game (1 fantasy point = ${cards.COINS_PER_POINT} coins), Survivor winners get ${sv.PRIZE}, and extra copies of cards sell for coins (${cards.SHOWN_RARITIES.map((r) => `${cards.RARITIES[r].name} ${cards.RARITIES[r].sell.toLocaleString('en-US')}`).join(', ')}). Spend them on picks or card packs.</p>
-      <h3>MFL Cards &amp; the Lineup</h3><p>Collect cards of every player: ${cards.SHOWN_RARITIES.map((r) => `${cards.RARITIES[r].name} (${cards.RARITIES[r].mult}×)`).join(', ')}, and every player has ${cards.VARIANTS.filter((v) => !v.only && !v.set).length} classic cards (Base, Team Colors, Silver, Action Shot, five Specialists, Gold, Holo, Signature, Legend, All-Star, Clutch, Icon, and the 1-of-1 Mythic and Dark Matter). On top of that there are ${cards.SETS.length} card sets (${cards.SERIES.map((x) => x[1]).join(', ')}), with Base, Silver, Gold, Prism and Black versions of every player, for ${cards.catalog(load()).filter((c) => !c.hidden).length.toLocaleString('en-US')} cards in all. Set cards only come from Card Set packs. Specialist cards score ${cards.SPECIAL_BOOST}× on their specialty. There are free packs (daily, game day, weekly, collector rewards) and ${pp.n} packs to buy with coins, from ${pp.lo.toLocaleString('en-US')} to ${pp.hi.toLocaleString('en-US')} coins. Prices follow the odds: everyday packs cost a few hundred to a few thousand, packs with a Legend or better guaranteed cost over ten thousand, and Dark Matter, The Vault, 1 of 1 hunts and Prism or Black set packs cost the most, up to ${pp.hi.toLocaleString('en-US')}. Set a Lineup of 11 different players; every game they score fantasy points (TD catch or run ${cards.SCORING.td}, TD pass ${cards.SCORING.pass}, INT ${cards.SCORING.int}, sack ${cards.SCORING.sack}, notable catch or play ${cards.SCORING.catch}, breakup ${cards.SCORING.pbu}, flag pull ${cards.SCORING.flag}, MVP ${cards.SCORING.mvp}, win ${cards.SCORING.win}, thrown INT ${cards.SCORING.picked}) times the card's multiplier. Every point pays ${cards.COINS_PER_POINT} coins. Example: a QB who throws 10 TD passes on a Base card scores 10 × ${cards.SCORING.pass} = ${10 * cards.SCORING.pass} points, worth ${(10 * cards.SCORING.pass * cards.COINS_PER_POINT).toLocaleString('en-US')} coins (${Math.round(10 * cards.SCORING.pass * cards.RARITIES.legendary.mult)} points, ${Math.round(10 * cards.SCORING.pass * cards.RARITIES.legendary.mult * cards.COINS_PER_POINT).toLocaleString('en-US')} coins, on a ${cards.RARITIES.legendary.name} card), plus ${cards.SCORING.win} points (${(cards.SCORING.win * cards.COINS_PER_POINT).toLocaleString('en-US')} coins) if his team wins. Your lineup locks with Pick'em at ${time12('12:31')} and carries over until you change it. <a href="/pickem/cards">My cards →</a></p>
+      <h3>MFL Cards &amp; the Lineup</h3><p>Collect cards of every player: ${cards.SHOWN_RARITIES.map((r) => `${cards.RARITIES[r].name} (${cards.RARITIES[r].mult}×)`).join(', ')}, and every player has ${cards.VARIANTS.filter((v) => !v.only && !v.set).length} classic cards (Base, Team Colors, Silver, Action Shot, five Specialists, Gold, Holo, Signature, Legend, All-Star, Clutch, Icon, and the 1-of-1 Mythic and Dark Matter). On top of that there are ${cards.SETS.length} card sets (${cards.SERIES.map((x) => x[1]).join(', ')}), with Base, Silver, Gold, Prism and Black versions of every player, for ${cards.catalog(load()).filter((c) => !c.hidden).length.toLocaleString('en-US')} cards in all. Set cards only come from Card Set packs. Specialist cards score ${cards.SPECIAL_BOOST}× on their specialty. There are free packs (daily, game day, weekly, collector rewards) and ${pp.n} packs to buy with coins, from ${pp.lo.toLocaleString('en-US')} to ${pp.hi.toLocaleString('en-US')} coins. Prices follow the odds: everyday packs cost a few hundred to a few thousand, packs with a Legend or better guaranteed cost over ten thousand, and Dark Matter, The Vault, 1 of 1 hunts and Prism or Black set packs cost the most, up to ${pp.hi.toLocaleString('en-US')}. Set a Lineup of 11 different players; every game they score fantasy points (TD catch or run ${cards.SCORING.td}, 2-point conversion ${cards.SCORING.two}, TD pass ${cards.SCORING.pass}, INT ${cards.SCORING.int}, sack ${cards.SCORING.sack}, notable catch or play ${cards.SCORING.catch}, breakup ${cards.SCORING.pbu}, flag pull ${cards.SCORING.flag}, MVP ${cards.SCORING.mvp}, win ${cards.SCORING.win}, thrown INT ${cards.SCORING.picked}) times the card's multiplier. Every point pays ${cards.COINS_PER_POINT} coins. Example: a QB who throws 10 TD passes on a Base card scores 10 × ${cards.SCORING.pass} = ${10 * cards.SCORING.pass} points, worth ${(10 * cards.SCORING.pass * cards.COINS_PER_POINT).toLocaleString('en-US')} coins (${Math.round(10 * cards.SCORING.pass * cards.RARITIES.legendary.mult)} points, ${Math.round(10 * cards.SCORING.pass * cards.RARITIES.legendary.mult * cards.COINS_PER_POINT).toLocaleString('en-US')} coins, on a ${cards.RARITIES.legendary.name} card), plus ${cards.SCORING.win} points (${(cards.SCORING.win * cards.COINS_PER_POINT).toLocaleString('en-US')} coins) if his team wins. Your lineup locks with Pick'em at ${time12('12:31')} and carries over until you change it. <a href="/pickem/cards">My cards →</a></p>
       ${cardEffectsHelp()}
       <h3>Survivor</h3><p>Each game, pick a player who has to score a touchdown. Miss and you're out, and you can't reuse a player in a round. Last one standing wins ${sv.PRIZE} coins. <a href="/pickem/survivor">Play Survivor →</a></p>
       <h3>MFL Arcade</h3><p>11 games (3D Blitz, Modern Bowl, Chess, 8-Ball Pool, Trivia, Checkers, Connect Four, Field Goal Frenzy, QB Bullseye, Flag Pull and Card Memory), each with 4 levels, plus Hit or Stand (up to ${require('./blackjack').BJ.max.toLocaleString('en-US')} a hand, blackjack pays ${require('./blackjack').BJ.pays.join(':')}). Winning pays coins; harder levels pay more and 3D Blitz pays the most (${arcadeApi ? arcadeApi.LEVEL_ORDER.map((i) => arcadeApi.GAMES.blitz3d.prizes[i].toLocaleString('en-US')).join(' / ') : ''} a win by level). <b>Risk mode</b>: put up the whole prize first; a win pays the prize × ${arcadeApi ? arcadeApi.LEVEL_ORDER.map((i) => arcadeApi.RISK_MULT[i]).join(' / ') : ''} (by level, Rookie to GOAT), a loss loses what you put up. Leaving or refreshing mid-game counts as a loss. Every win pays; Practice is always free. Chess, Checkers and Connect Four games are replayed on the server to confirm a win, and Trivia is graded by the server. <a href="/arcade">Play →</a></p>
@@ -1973,9 +1995,9 @@ app.get('/stats/players', (req, res) => {
   };
   const all = rows.sort((a, b) => b.total - a.total || a.p.name.localeCompare(b.p.name));
   res.send(layout(req, 'Player Leaders', pageHead('2026–27 Season', 'Player Leaders', 'Every game counts here: regular season, bowls and exhibitions.') + `<div class="wrap">
-    <div class="lead-grid">${board('td', 'Touchdowns')}${board('ptd', 'Passing TDs')}${board('int', 'Interceptions')}</div>
-    <div class="card"><div class="card-h"><h2>All Players</h2></div><div class="scroll"><table class="tbl"><thead><tr><th class="l">Player</th><th class="l">Team</th><th>GP*</th><th>TD</th><th>Pass TD</th><th>INT</th><th>Total</th></tr></thead><tbody>
-    ${all.map((r) => `<tr><td class="l"><a class="plink" href="${playerUrl(r.tm, r.p)}">${avatar(r.tm, r.p, 28)}${esc(r.p.name)}</a></td><td class="l"><span class="th">${logo(r.tm, 20)} ${esc(r.tm.abbr)}</span></td><td>${r.gp}</td><td>${r.td || '–'}</td><td>${r.ptd || '–'}</td><td>${r.int || '–'}</td><td><b>${r.total || '–'}</b></td></tr>`).join('')}
+    <div class="lead-grid">${board('td', 'Touchdowns')}${board('ptd', 'Passing TDs')}${board('int', 'Interceptions')}${rows.some((r) => r.two) ? board('two', '2-point conversions') : ''}</div>
+    <div class="card"><div class="card-h"><h2>All Players</h2></div><div class="scroll"><table class="tbl"><thead><tr><th class="l">Player</th><th class="l">Team</th><th>GP*</th><th>TD</th><th>Pass TD</th><th>INT</th><th>2-pt</th><th>Total</th></tr></thead><tbody>
+    ${all.map((r) => `<tr><td class="l"><a class="plink" href="${playerUrl(r.tm, r.p)}">${avatar(r.tm, r.p, 28)}${esc(r.p.name)}</a></td><td class="l"><span class="th">${logo(r.tm, 20)} ${esc(r.tm.abbr)}</span></td><td>${r.gp}</td><td>${r.td || '–'}</td><td>${r.ptd || '–'}</td><td>${r.int || '–'}</td><td>${r.two || '–'}</td><td><b>${r.total || '–'}</b></td></tr>`).join('')}
     </tbody></table></div><p class="muted sm">*Games with a recorded stat, exhibitions included.</p></div>
   </div>`));
 });
@@ -2046,45 +2068,6 @@ const playsLeft = (db, teamId) => { const gr = grantedPlays(db.teams[teamId]), u
 const playWord = (kind, n) => `${n} ${kind} play${n === 1 ? '' : 's'}`;
 
 // ---------- team staff & team-to-team trades ----------
-// An admin links site accounts to a team as its captain(s) or rep(s) (team.captains / team.reps, usernames).
-// Reps and captains can propose trades and chat; only a captain of the receiving team can accept or reject one.
-const lc = (s) => String(s || '').trim().toLowerCase();
-const teamCaptains = (t) => (t?.captains || []).map(lc);
-const teamReps = (t) => (t?.reps || []).map(lc);
-const isCaptainOf = (t, name) => !!name && teamCaptains(t).includes(lc(name));
-const isStaffOf = (t, name) => !!name && (teamCaptains(t).includes(lc(name)) || teamReps(t).includes(lc(name)));
-function staffTeam(db, name) { // the team this account helps run, with its role ('captain' beats 'rep')
-  if (!name) return null;
-  for (const t of Object.values(db.teams)) if (isCaptainOf(t, name)) return { team: t, role: 'captain' };
-  for (const t of Object.values(db.teams)) if (isStaffOf(t, name)) return { team: t, role: 'rep' };
-  return null;
-}
-const otherTeamOf = (db, teamId) => Object.values(db.teams).find((t) => t.id !== teamId) || null;
-const rosterName = (t, pid) => (t?.roster.find((p) => p.id === pid) || {}).name || pid;
-// Move players (with their photos/bios/stats) to the other roster, keeping ids unique there. Returns the names moved.
-function movePlayers(from, to, ids) {
-  return ids.map((id) => {
-    const i = from.roster.findIndex((p) => p.id === id);
-    if (i < 0) return null;
-    const [p] = from.roster.splice(i, 1);
-    let nid = p.id, n = 2;
-    while (to.roster.some((x) => x.id === nid)) nid = `${p.id}-${n++}`;
-    p.id = nid; to.roster.push(p);
-    return p.name;
-  }).filter(Boolean);
-}
-const openTrades = (db, teamId) => (db.teamTrades || []).filter((t) => t.status === 'open' && (t.from === teamId || t.to === teamId));
-// What this account may do with one trade.
-function tradeRights(db, name, t) {
-  const from = db.teams[t.from], to = db.teams[t.to];
-  const canCancel = t.status === 'open' && isStaffOf(from, name);
-  const canDecide = t.status === 'open' && isCaptainOf(to, name);
-  const canChat = isStaffOf(from, name) || isStaffOf(to, name);
-  return { canCancel, canDecide, canChat };
-}
-// One trade run at a time, so two accepts can't move the same player twice.
-let tradeChain = Promise.resolve();
-const tradeLock = (fn) => (tradeChain = tradeChain.then(fn, fn));
 function txLine(db, t) {
   const tm = db.teams[t.team], t2 = db.teams[t.team2];
   const names = (xs) => xs.map((n) => `<b>${esc(n)}</b>`).join(', ');
@@ -2099,13 +2082,14 @@ function txLine(db, t) {
   else if (t.type === 'release') text = `${esc(tm?.name)} release ${names(t.out || [])}`;
   else if (t.type === 'grant') { const parts = []; if (t.first) parts.push(playWord('first', t.first)); if (t.last) parts.push(playWord('last', t.last)); text = `${esc(tm?.name)} get ${parts.join(' and ') || 'nothing'}`; }
   else text = esc(t.note);
+  if (t.reversed) text += ' <span class="muted">(reversed)</span>';
   return `<div class="tx"><span class="tag tx-${t.type}">${TX_TYPES[t.type]}</span><div><p>${text}</p>${t.note && t.type !== 'note' ? `<small class="muted">${esc(t.note)}</small>` : ''}</div><span class="tx-d">${esc(shortDate(t.date))}</span>
     <div class="tx-logos">${tm ? logo(tm, 26) : ''}${t2 ? logo(t2, 26) : ''}</div></div>`;
 }
 app.get('/transactions', (req, res) => {
   const db = load();
   const txs = [...(db.transactions || [])].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
-  res.send(layout(req, 'Transactions', pageHead('2026–27 Season', 'Transactions', 'Trades, signings and releases. Team reps can trade non-team-representatives.') + `<div class="wrap">
+  res.send(layout(req, 'Transactions', pageHead('2026–27 Season', 'Transactions', 'Trades, signings and releases. <a href="/trade-rules">Trade rules</a>') + `<div class="wrap">
     <div class="card">${txs.map((t) => txLine(db, t)).join('') || '<p class="muted">No transactions yet.</p>'}</div></div>`));
 });
 
@@ -2178,7 +2162,7 @@ app.get('/calendar.ics', (req, res) => {
 });
 
 // ---------- MVP, recaps, ratings, records, cards ----------
-// Game MVP is decided automatically from the box score: TD 6, TD pass 4, INT 5, +3 for being on the winning team.
+// Game MVP is decided automatically from the box score: TD 6, TD pass 4, INT 5, 2-point conversion 2, +3 for being on the winning team.
 function gameMvp(db, g) {
   if (!isFinal(g)) return null;
   const A = freshRecap(db, g);
@@ -2191,11 +2175,11 @@ function gameMvp(db, g) {
   const bump = (team, name, k, v) => {
     if (!name) return;
     const id = team + '|' + name.toLowerCase();
-    pts[id] = pts[id] || { team, name, score: 0, td: 0, pass: 0, int: 0 };
+    pts[id] = pts[id] || { team, name, score: 0, td: 0, pass: 0, int: 0, two: 0 };
     pts[id].score += v; pts[id][k]++;
   };
   for (const e of g.events) {
-    if (e.type === 'TD') { bump(e.team, e.player, 'td', 6); bump(e.team, e.passer, 'pass', 4); }
+    if (e.type === 'TD') { bump(e.team, e.player, 'td', 6); bump(e.team, e.passer, 'pass', 4); if (twoGood(e)) bump(e.team, e.twoBy, 'two', 2); }
     else if (e.type === 'INT') bump(e.team, e.player, 'int', 5);
   }
   const w = winner(g);
@@ -2203,7 +2187,7 @@ function gameMvp(db, g) {
   const best = Object.values(pts).sort((a, b) => b.score - a.score || b.td - a.td)[0];
   if (!best) return null;
   const tm = db.teams[best.team];
-  const line = [best.td && `${best.td} TD`, best.pass && `${best.pass} TD pass${best.pass > 1 ? 'es' : ''}`, best.int && `${best.int} INT`].filter(Boolean).join(', ');
+  const line = [best.td && `${best.td} TD`, best.pass && `${best.pass} TD pass${best.pass > 1 ? 'es' : ''}`, best.int && `${best.int} INT`, best.two && `${best.two} 2-pt conversion${best.two > 1 ? 's' : ''}`].filter(Boolean).join(', ');
   return { ...best, tm, player: findPlayerByName(tm, best.name), line };
 }
 function mvpCounts(db) {
@@ -2241,6 +2225,8 @@ function recap(db, g) {
     const throwers = Object.entries(th).sort((x, y) => y[1] - x[1]).map(([n, c]) => `${n} throwing ${c > 1 ? c + ' TDs' : 'one'}`);
     out.push(`For the ${db.teams[tid]?.name}, ${list(scorers)} found the end zone${throwers.length ? `, with ${list(throwers)}` : ''}.`);
   }
+  const twos = tds.filter((e) => e.two);
+  if (twos.length) { const good = twos.filter((e) => e.two === 'good').length; out.push(`Two-point tries: ${good} good${twos.length - good ? `, ${twos.length - good} failed` : ''}.`); }
   if (ints.length) out.push(`${ints.map((e) => (e.player || 'Someone') + (e.passer ? ` (picking off ${e.passer})` : '')).join(', ')} came up with ${ints.length > 1 ? `${ints.length} interceptions` : 'an interception'} on defense.`);
   const m = gameMvp(db, g);
   if (m) out.push(`${m.name} takes home MVP honors with ${m.line}.`);
@@ -2356,7 +2342,7 @@ function aiGame(db, g) {
     date: g.date, type: g.type === 'playoff' ? `playoff (${bowlName(db, g.bowl)})` : g.type,
     score: { [db.teams[g.home].name]: g.homeScore, [db.teams[g.away].name]: g.awayScore },
     winner: w ? db.teams[w].name : 'tie',
-    plays_not_in_game_order: (g.events || []).map((e) => ({ team: db.teams[e.team]?.name, play: playLabel(e), player: e.player || 'unknown', ...(e.passer ? { [secondRole(e)]: e.passer } : {}), ...(e.note ? { note: e.note } : {}) })),
+    plays_not_in_game_order: (g.events || []).map((e) => ({ team: db.teams[e.team]?.name, play: playLabel(e), player: e.player || 'unknown', ...(e.passer ? { [secondRole(e)]: e.passer } : {}), ...(e.type === 'TD' && e.two ? { two_point_try: e.two === 'good' ? `good${e.twoBy ? ' (' + e.twoBy + ')' : ''}, the TD was worth 8` : 'failed, the TD was worth 6' } : {}), ...(e.note ? { note: e.note } : {}) })),
     ...(g.notes ? { coach_notes: g.notes } : {}),
     ...(boxStatus(g) !== 'complete' ? { box_score: boxStatus(g) === 'unknown' ? 'unknown: plays were not recorded, do not read anything into missing stats' : 'incomplete: some plays are missing, stats undercount' } : {}),
     ...((g.out || []).length ? { did_not_play: g.out.map((k) => { const [tid, pid] = k.split('|'); return db.teams[tid]?.roster.find((p) => p.id === pid)?.name; }).filter(Boolean) } : {}),
@@ -2375,7 +2361,7 @@ function aiRatingsInput(db) {
         key: x.t.id + '|' + x.p.id, name: x.p.name, team: x.t.name, status: tagName(x.p.tag) || undefined, position: x.p.position || undefined,
         ...(x.p.bio ? { bio: x.p.bio.slice(0, 400) } : {}),
         tendencies: { scores_tds: et.player(x.t, x.p, 'td'), throws_tds: et.player(x.t, x.p, 'pass'), gets_ints: et.player(x.t, x.p, 'int') },
-        totals: { games_played: x.gp, td: s.td, td_passes: s.ptd, ints: s.int, threw_ints: s.picked, ...Object.fromEntries(Object.values(STATS).map((st) => [st.short.toLowerCase().replace(/ /g, '_'), s[st.key]])) },
+        totals: { games_played: x.gp, td: s.td, td_passes: s.ptd, ints: s.int, threw_ints: s.picked, ...(s.two ? { two_point_conversions: s.two } : {}), ...Object.fromEntries(Object.values(STATS).map((st) => [st.short.toLowerCase().replace(/ /g, '_'), s[st.key]])) },
         scouting_rating: x.base,
       };
     }),
@@ -2610,7 +2596,7 @@ function aiScoutInput(db, t, p) {
     name: p.name, team: teamFull(t), status: tagName(p.tag) || undefined, position: p.position || undefined, number: p.number || undefined, bio: p.bio || undefined,
     power_rating: x?.r, scouting_rating: x?.base, analyst_take: x?.ai,
     tendencies: { scores_tds: et.player(t, p, 'td'), throws_tds: et.player(t, p, 'pass'), gets_ints: et.player(t, p, 'int') },
-    totals: { games: s.log.length, td: s.td, td_passes: s.ptd, ints: s.int, threw_ints: s.picked, ...Object.fromEntries(Object.values(STATS).map((st) => [st.short.toLowerCase().replace(/ /g, '_'), s[st.key]])) },
+    totals: { games: s.log.length, td: s.td, td_passes: s.ptd, ints: s.int, threw_ints: s.picked, ...(s.two ? { two_point_conversions: s.two } : {}), ...Object.fromEntries(Object.values(STATS).map((st) => [st.short.toLowerCase().replace(/ /g, '_'), s[st.key]])) },
     achievements: badges.playerBadges(db, t, p, (g) => mvpKeyOf(db, g)).map((b) => b[2]),
   };
 }
@@ -2989,7 +2975,7 @@ app.get('/pickem/ticket/:name/:id', async (req, res, next) => {
 });
 
 // ---------- admin ----------
-const adminNav = (cur) => `<div class="seg admin-seg">${[['/admin', 'Games'], ['/admin/game/new', '+ New game'], ['/admin/players', 'Players'], ['/admin/teams', 'Teams'], ['/admin/gta', 'GTA logo'], ['/admin/transactions', 'Transactions'], ['/admin/pickem', "Pick'em"], ['/admin/arcade', 'Arcade'], ['/admin/looks', 'Looks &amp; builds'], ['/admin/moves', 'Moves'], ['/admin/ratings', 'Ratings'], ['/admin/basketball', 'Basketball'], ['/admin/tendencies', 'Tendencies'], ['/admin/bowls', 'Bowls'], ['/admin/ai', 'AI'], ['/admin/scorers', 'Scorers'], ['/admin/roles', 'Captains & reps'], ['/admin/league', 'League & schedule'], ['/admin/four', '4-team switch'], ['/admin/security', 'PIN'], ['/admin/logout', 'Log out']].map(([h, n]) => `<a class="${cur === h ? 'on' : ''}" href="${h}">${n}</a>`).join('')}</div>`;
+const adminNav = (cur) => `<div class="seg admin-seg">${[['/admin', 'Games'], ['/admin/game/new', '+ New game'], ['/admin/players', 'Players'], ['/admin/teams', 'Teams'], ['/admin/gta', 'GTA logo'], ['/admin/transactions', 'Transactions'], ['/admin/pickem', "Pick'em"], ['/admin/arcade', 'Arcade'], ['/admin/looks', 'Looks &amp; builds'], ['/admin/moves', 'Moves'], ['/admin/ratings', 'Ratings'], ['/admin/basketball', 'Basketball'], ['/admin/tendencies', 'Tendencies'], ['/admin/bowls', 'Bowls'], ['/admin/ai', 'AI'], ['/admin/roles', 'Captains & reps'], ['/admin/league', 'League &amp; schedule'], ['/admin/four', '4-team switch'], ['/admin/security', 'PIN'], ['/admin/logout', 'Log out']].map(([h, n]) => `<a class="${cur === h ? 'on' : ''}" href="${h}">${n}</a>`).join('')}</div>`;
 const savedMsg = (req) => (req.query.saved ? '<div class="toast">Saved ✓</div>' : '');
 
 app.get('/admin/login', (req, res) => {
@@ -3082,6 +3068,22 @@ app.get('/admin/security', requireAdmin, (req, res) => {
       ${(() => { const acc = Object.entries(load().adminAccounts || {}).filter(([, a]) => a.gen === ADMIN_GEN).map(([n]) => '@' + esc(n)); return `<p class="muted sm">Accounts that see the admin panel on all their devices: ${acc.length ? acc.join(', ') : 'none yet (log in while signed in to your account)'}.</p>`; })()}</div></div>`, { ticker: false }));
 });
 
+// Scores a team flagged as disputed from the team panel (g.dispute). The commissioner fixes the game (or doesn't) and resolves it.
+const disputeWhen = (iso) => new Date(iso).toLocaleString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+function disputeBox(db, g, withLink = true) {
+  const d = g.dispute;
+  if (!d || !d.open) return '';
+  const a = db.teams[g.home], b = db.teams[g.away], by = db.teams[d.team];
+  return `<div class="card dispute"><div class="card-h"><h2>${icon('clock')} Disputed score</h2><span class="muted sm">${esc(disputeWhen(d.at))}</span></div>
+    <p><b>${esc(a?.abbr)} ${g.homeScore ?? '–'}–${g.awayScore ?? '–'} ${esc(b?.abbr)}</b> · ${esc(shortDate(g.date))} · flagged by @${esc(d.by)}${by ? ` (${esc(by.name)})` : ''}${g.scoredBy ? `, scored by @${esc(g.scoredBy.name)}` : ''}</p>
+    ${d.note ? `<p class="muted">&ldquo;${esc(d.note)}&rdquo;</p>` : ''}
+    <div class="row" style="gap:8px;flex-wrap:wrap">${withLink ? `<a class="btn sm" href="/admin/game/${esc(g.id)}">Open the game</a>` : ''}<form method="post" action="/admin/game/${esc(g.id)}/dispute/resolve"><button class="btn sm ghost">Mark resolved</button></form></div></div>`;
+}
+app.post('/admin/game/:id/dispute/resolve', requireAdmin, async (req, res) => {
+  const db = load(), g = db.games.find((x) => x.id === req.params.id);
+  if (g && g.dispute && g.dispute.open) { g.dispute.open = false; g.dispute.resolvedAt = new Date().toISOString(); await save(); }
+  res.redirect(req.get('referer') && /\/admin\/game\//.test(req.get('referer')) ? `/admin/game/${req.params.id}?saved=1` : '/admin?saved=1');
+});
 app.get('/admin', requireAdmin, (req, res) => {
   const db = load();
   const t = today();
@@ -3095,7 +3097,8 @@ app.get('/admin', requireAdmin, (req, res) => {
   const focusCard = focus ? `<a class="card admin-focus" href="/admin/game/${focus.id}" style="--a:${esc(fa.color)};--b:${esc(fb.color)}">
       <div><span class="kicker">${focus.date === t ? 'Today' : focus.date < t ? 'Needs a result' : 'Up next'}</span><b>${logo(fa, 34)} ${esc(fa.name)} <i>vs</i> ${esc(fb.name)} ${logo(fb, 34)}</b><small>${esc(longDate(focus.date))} · ${time12(focus.time)}${gameLabel(db, focus) ? ' · ' + esc(gameLabel(db, focus)) : ''}</small></div>
       <span class="btn">${isFinal(focus) ? 'Edit box score' : 'Enter result'} ${icon('arrow')}</span></a>` : '';
-  res.send(layout(req, 'Admin', pageHead('Admin', 'Manage Games') + `<div class="wrap">${adminNav('/admin')}${savedMsg(req)}${focusCard}
+  const disputes = db.games.filter((g) => g.dispute && g.dispute.open).map((g) => disputeBox(db, g)).join('');
+  res.send(layout(req, 'Admin', pageHead('Admin', 'Manage Games') + `<div class="wrap">${adminNav('/admin')}${savedMsg(req)}${disputes}${focusCard}
     <p class="muted">${all ? '<a href="/admin">Show only ±2 weeks</a>' : 'Showing games within 2 weeks of today · <a href="/admin?show=all">Show all</a>'}</p>
     <div class="card"><div class="scroll"><table class="tbl admin"><thead><tr><th class="l">Date</th><th class="l">Matchup</th><th>Type</th><th>Status</th><th>Score</th><th></th></tr></thead><tbody>
     ${games.map((g) => `<tr class="${g.date === t ? 'today' : ''}" onclick="if(!event.target.closest('a'))this.querySelector('a').click()"><td class="l">${esc(shortDate(g.date))}</td><td class="l">${esc(db.teams[g.home].abbr)} vs ${esc(db.teams[g.away].abbr)}</td><td>${esc(gameLabel(db, g) || 'Regular')}</td><td>${statusBadge(g)}</td><td>${isFinal(g) ? `${g.homeScore}–${g.awayScore}` : ''}</td><td class="r"><a class="btn sm ${!isFinal(g) && g.status !== 'postponed' && g.date && g.date <= t ? 'go' : ''}" href="/admin/game/${g.id}">${isFinal(g) ? 'Edit' : g.date && g.date <= t && g.status !== 'postponed' ? 'Enter result' : 'Edit'}</a></td></tr>`).join('')}
@@ -3171,8 +3174,8 @@ const PLAY_TYPES = [
   ['INT', 'Interception', 'int', 'Who intercepted it?'],
   ...Object.entries(STATS).map(([k, st]) => [k, st.label, st.tag, st.who]),
 ];
-function gameForm(db, g, isNew, scorer = false) {
-  const teams = Object.values(db.teams);
+function gameForm(db, g, isNew, scorer = false, opts = {}) { // scorer: the team panel (result, plays and who didn't play only); opts.back: its Back link
+  const teams = L.liveTeams(db).concat(Object.values(db.teams).filter((t) => t.archived && (t.id === g.home || t.id === g.away)));
   const opt = (v, cur, label) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
   const t1 = db.teams[g.home] || teams[0], t2 = db.teams[g.away] || teams[1];
   // Every play row posts all five fields so the arrays stay aligned in readGame.
@@ -3183,6 +3186,9 @@ function gameForm(db, g, isNew, scorer = false) {
     const second = type === 'TD' ? rosterSelect(tm, 'ev_passer', e.passer, 'Thrown by (or a run)')
       : type === 'INT' ? rosterSelect(opp, 'ev_passer', e.passer, 'Thrown by (who got picked?)')
       : st.by ? rosterSelect(st.side === 'same' ? tm : opp, 'ev_passer', e.passer, st.by) : '<input type="hidden" name="ev_passer" value="">';
+    const twoOn = type === 'TD', twoBy = rosterSelect(tm, 'ev_twoby', e.twoBy, '2-pt scored by'), twoPass = rosterSelect(tm, 'ev_twopass', e.twoPasser, '2-pt thrown by (or a run)');
+    const two = twoOn ? `<select name="ev_two" class="ev-two" title="A touchdown is 7. A team can go for two instead: good is 8, failed is 6."><option value="" ${e.two ? '' : 'selected'}>Touchdown: 7 points</option><option value="good" ${e.two === 'good' ? 'selected' : ''}>Went for 2: good (8)</option><option value="fail" ${e.two === 'fail' ? 'selected' : ''}>Went for 2: failed (6)</option></select><span class="ev-twoby" ${e.two === 'good' ? '' : 'hidden'}>${twoBy}${twoPass}</span>`
+      : '<input type="hidden" name="ev_two" value=""><input type="hidden" name="ev_twoby" value=""><input type="hidden" name="ev_twopass" value="">';
     const pen = type === 'PEN' ? `<select name="ev_pen">${Object.entries(PENALTIES).map(([k, n]) => `<option value="${k}" ${(e.pen || 'PI') === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : '<input type="hidden" name="ev_pen" value="">';
     const ph = type === 'PEN' ? 'Note (optional), e.g. wiped out a TD' : type === 'PLAY' ? 'What happened? e.g. blocked the ball at the line' : type === 'CATCH' ? 'What happened? e.g. one-handed in traffic' : 'Note (optional), e.g. tipped by Pedon';
     return `<div class="ev ev-${tag[0]}" style="--c:${esc(tm.color)}">
@@ -3190,7 +3196,7 @@ function gameForm(db, g, isNew, scorer = false) {
       <div class="ev-who"><span class="ev-n"></span>${logo(tm, 28)}<span class="tag ${tag[0]}">${tag[1]}</span></div>
       <div class="ev-fields">
         ${rosterSelect(tm, 'ev_player', e.player, type === 'TD' ? 'Who scored?' : type === 'INT' ? 'Who intercepted?' : st.who)}
-        ${pen}${second}
+        ${pen}${second}${two}
         <input name="ev_note" class="ev-note" placeholder="${ph}" value="${esc(e.note)}">
       </div>
       <div class="ev-act">
@@ -3200,7 +3206,7 @@ function gameForm(db, g, isNew, scorer = false) {
       </div>
     </div>`;
   };
-  const tpl = teams.flatMap((t) => EV_TYPES.map((type) => `<template id="tpl-${t.id}-${type}">${evRow({ team: t.id, type })}</template>`)).join('');
+  const tpl = [t1, t2].flatMap((t) => EV_TYPES.map((type) => `<template id="tpl-${t.id}-${type}">${evRow({ team: t.id, type })}</template>`)).join('');
   const statusPills = [['scheduled', 'Scheduled'], ['live', 'Live'], ['final', 'Final'], ['postponed', 'Postponed']]
     .map(([v, n]) => `<label class="pill-r"><input type="radio" name="status" value="${v}" ${g.status === v ? 'checked' : ''}><span>${n}</span></label>`).join('');
   // The play builder: pick a team, pick the play, tap the player.
@@ -3277,9 +3283,9 @@ function gameForm(db, g, isNew, scorer = false) {
     </details>`}
 
     <div class="savebar">
-      ${scorer ? '<a class="btn ghost" href="/score">Back</a>' : isNew ? '<a class="btn ghost" href="/admin">Cancel</a>' : `<button class="btn ghost danger" formaction="/admin/game/${g.id}/delete" onclick="return confirm('Delete this game for good?')">Delete</button>`}
+      ${scorer ? `<a class="btn ghost" href="${esc(opts.back || '/team')}">Back</a>` : isNew ? '<a class="btn ghost" href="/admin">Cancel</a>' : `<button class="btn ghost danger" formaction="/admin/game/${g.id}/delete" onclick="return confirm('Delete this game for good?')">Delete</button>`}
       <span class="savebar-msg" id="dirty"></span>
-      <button class="btn">${isNew ? 'Create game' : scorer ? 'Save score' : 'Save changes'}</button>
+      <button class="btn">${isNew ? 'Create game' : scorer ? (opts.save || 'Save score') : 'Save changes'}</button>
     </div>
   </form>
   <script>
@@ -3291,8 +3297,8 @@ function gameForm(db, g, isNew, scorer = false) {
   const refresh=()=>{
     const rows=$$('.ev',evs);$('#evEmpty').hidden=rows.length>0;
     $('#evCount').textContent=rows.length+' play'+(rows.length===1?'':'s');
-    // Touchdowns are worth 7: offer the score the plays add up to.
-    const td={};rows.forEach(r=>{if($('[name=ev_type]',r).value==='TD'){const t=$('[name=ev_team]',r).value;td[t]=(td[t]||0)+7;}});
+    // A touchdown is worth 7 (8 with a good 2-point conversion, 6 when the try fails): offer the score the plays add up to.
+    const td={};rows.forEach(r=>{if($('[name=ev_type]',r).value==='TD'){const t=$('[name=ev_team]',r).value,v=$('[name=ev_two]',r).value;td[t]=(td[t]||0)+(v==='good'?8:v==='fail'?6:7);const by=$('.ev-twoby',r);if(by)by.hidden=v!=='good';}});
     const nOut=$$('input[name=out]:checked').length;$('#outCount').textContent=nOut?nOut+' out':'';
     const h=td['${t1.id}']||0,a=td['${t2.id}']||0,box=$('#tdSum');
     const cur=[form.homeScore.value,form.awayScore.value].join('-');
@@ -3323,7 +3329,7 @@ function gameForm(db, g, isNew, scorer = false) {
   </script>`;
 }
 
-// scoreOnly (the score panel): only the result, the box score and who didn't play change; the matchup, date, notes and
+// scoreOnly (the team panel): only the result, the box score and who didn't play change; the matchup, date, notes and
 // the void switch stay as the admin set them.
 // No school, no game: a game still scheduled on a weekday the school calendar has off (schoolcal.js) is postponed once, its
 // picks refunded. The admin can set it back afterwards (offAuto keeps it from being postponed again).
@@ -3365,6 +3371,7 @@ function readGame(body, g, scoreOnly = false) {
     type: EV_TYPES.includes(t) ? t : 'TD', team: arr(body.ev_team)[i], player: (arr(body.ev_player)[i] || '').trim(),
     passer: (arr(body.ev_passer)[i] || '').trim(), note: (arr(body.ev_note)[i] || '').trim(),
     ...(t === 'PEN' ? { pen: PENALTIES[arr(body.ev_pen)[i]] ? arr(body.ev_pen)[i] : 'OTHER' } : {}),
+    ...(t === 'TD' && Object.hasOwn(TWO_POINTS, arr(body.ev_two)[i]) ? { two: arr(body.ev_two)[i], ...(arr(body.ev_two)[i] === 'good' ? { twoBy: (arr(body.ev_twoby)[i] || '').trim(), twoPasser: (arr(body.ev_twopass)[i] || '').trim() } : {}) } : {}),
   })).filter((e) => (e.player || e.passer || e.note || e.pen) && (e.team === g.home || e.team === g.away));
   const fu = {}, lu = {};
   for (const id of [g.home, g.away]) { const f = intIn(body['first_' + id]), l = intIn(body['last_' + id]); if (f) fu[id] = f; if (l) lu[id] = l; }
@@ -3375,12 +3382,14 @@ function readGame(body, g, scoreOnly = false) {
 
 app.get('/admin/game/new', requireAdmin, (req, res) => {
   const db = load();
-  const ids = Object.keys(db.teams);
-  res.send(layout(req, 'New Game', pageHead('Admin', 'New Game') + `<div class="wrap">${adminNav('/admin/game/new')}${gameForm(db, { home: ids[0], away: ids[1], type: 'regular', status: 'scheduled', time: '12:35', events: [] }, true)}</div>`, { ticker: false }));
+  const live = L.liveTeams(db), ids = live.map((t) => t.id);
+  const home = ids.includes(req.query.home) ? req.query.home : ids[0], away = ids.includes(req.query.away) && req.query.away !== home ? req.query.away : ids.find((i) => i !== home);
+  const pickTeams = `<form method="get" class="card form row" style="gap:8px;align-items:end"><label>Home<select name="home">${live.map((t) => `<option value="${esc(t.id)}" ${t.id === home ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label><label>Away<select name="away">${live.map((t) => `<option value="${esc(t.id)}" ${t.id === away ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label><button class="btn sm ghost">Change teams</button></form>`;
+  res.send(layout(req, 'New Game', pageHead('Admin', 'New Game') + `<div class="wrap">${adminNav('/admin/game/new')}${pickTeams}${gameForm(db, { home, away, type: 'regular', status: 'scheduled', time: '12:35', events: [] }, true)}</div>`, { ticker: false }));
 });
 app.post('/admin/game/new', requireAdmin, async (req, res) => {
   const db = load();
-  const g = readGame(req.body, { id: String(db.nextId++) }); noSchool(g); // (a game set on a day off: postponed)
+  const g = readGame(req.body, { id: String(db.nextId++), ...(L.isFour(db) ? { era: 'four-team' } : {}) }); noSchool(g); // (a game set on a day off: postponed)
   db.games.push(g);
   await save();
   res.redirect('/admin?saved=1');
@@ -3389,7 +3398,7 @@ app.get('/admin/game/:id', requireAdmin, (req, res) => {
   const db = load();
   const g = db.games.find((x) => x.id === req.params.id);
   if (!g) return res.redirect('/admin');
-  res.send(layout(req, 'Edit Game', pageHead('Admin', `Edit · ${shortDate(g.date)}`, `<a href="/games/${g.id}">View public page →</a>`) + `<div class="wrap">${adminNav('')}${savedMsg(req)}${gameForm(db, g, false)}</div>`, { ticker: false }));
+  res.send(layout(req, 'Edit Game', pageHead('Admin', `Edit · ${shortDate(g.date)}`, `<a href="/games/${g.id}">View public page →</a>`) + `<div class="wrap">${adminNav('')}${savedMsg(req)}${disputeBox(db, g, false)}${g.lockAt ? `<p class="muted sm">Scored from the team panel by @${esc(g.scoredBy?.name || '?')} (first save ${esc(disputeWhen(g.scoredAt || g.lockAt))}). Edits by the teams ${Date.now() < Date.parse(g.lockAt) ? `end ${esc(disputeWhen(g.lockAt))}; coins and picks wait until then.` : 'ended ' + esc(disputeWhen(g.lockAt)) + '.'}</p>` : ''}${gameForm(db, g, false)}</div>`, { ticker: false }));
 });
 app.post('/admin/game/:id', requireAdmin, async (req, res) => {
   const db = load();
@@ -3399,65 +3408,6 @@ app.post('/admin/game/:id', requireAdmin, async (req, res) => {
   await save();
   res.redirect(`/admin/game/${g.id}?saved=1`);
 });
-// ---------- score panel ----------
-const scoreLine = (db, g) => `${db.teams[g.home]?.abbr || g.home} ${g.homeScore ?? '–'}–${g.awayScore ?? '–'} ${db.teams[g.away]?.abbr || g.away}`;
-const scoreSnap = (db, g) => ({ status: g.status, score: scoreLine(db, g), plays: (g.events || []).length, out: (g.out || []).length });
-app.get('/score', requireScorer, (req, res) => {
-  const db = load(), t = today();
-  const games = [...db.games].filter((g) => g.date && g.date >= addDays(t, -21) && g.date <= addDays(t, 14)).sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || ''));
-  const mine = (db.scoreLog || []).filter((e) => e.by === currentUser(req)).slice(-8).reverse();
-  res.send(layout(req, 'Score panel', pageHead('Score panel', 'Score games', 'Enter the result, the plays and who didn\'t play. Every save is logged with your name.') + `<div class="wrap">${savedMsg(req)}
-    <div class="card score-list">${games.map((g) => { const [dow, md] = [shortDate(g.date).split(', ')[0], shortDate(g.date).split(', ').slice(1).join(', ')], go = !isFinal(g) && g.status !== 'postponed' && g.date <= t;
-      return `<a class="score-g ${g.date === t ? 'today' : ''}" href="/score/game/${g.id}"><span class="sg-d">${esc(md)}<small>${g.date === t ? 'Today' : esc(dow)}</small></span><span class="sg-m">${esc(db.teams[g.home].abbr)} vs ${esc(db.teams[g.away].abbr)}${gameLabel(db, g) ? `<small>${esc(gameLabel(db, g))}</small>` : ''}</span><span class="sg-r">${isFinal(g) ? `<b>${g.homeScore}–${g.awayScore}</b>` : statusBadge(g)}</span><span class="btn sm ${go ? 'go' : 'ghost'}">${isFinal(g) ? 'Edit' : 'Score'}</span></a>`; }).join('') || '<p class="empty">No games in the last three weeks or the next two.</p>'}</div>
-    ${mine.length ? `<div class="card"><div class="card-h"><h2>Your recent saves</h2></div><ul class="score-log">${mine.map((e) => `<li><b>${esc(e.after.score)}</b> · ${esc(e.after.status)} · ${e.after.plays} plays <small class="muted">${esc(new Date(e.at).toLocaleString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</small></li>`).join('')}</ul></div>` : ''}
-  </div>`, { ticker: false }));
-});
-app.get('/score/game/:id', requireScorer, (req, res) => {
-  const db = load(), g = db.games.find((x) => x.id === req.params.id);
-  if (!g) return res.redirect('/score');
-  res.send(layout(req, 'Score game', pageHead('Score panel', `${db.teams[g.home].abbr} vs ${db.teams[g.away].abbr} · ${shortDate(g.date)}`, `<a href="/games/${g.id}">View public page →</a>`) + `<div class="wrap">${savedMsg(req)}${gameForm(db, g, false, true)}</div>`, { ticker: false }));
-});
-app.post('/score/game/:id', requireScorer, async (req, res) => {
-  const db = load(), g = db.games.find((x) => x.id === req.params.id);
-  if (!g) return res.redirect('/score');
-  const before = scoreSnap(db, g);
-  readGame(req.body, g, true);
-  g.scoredBy = { name: currentUser(req), at: new Date().toISOString() };
-  db.scoreLog = [...(db.scoreLog || []), { by: currentUser(req), game: g.id, at: g.scoredBy.at, before, after: scoreSnap(db, g) }].slice(-300);
-  await save();
-  res.redirect(`/score/game/${g.id}?saved=1`);
-});
-// Admin: who is on the score panel, and every save they made.
-app.get('/admin/scorers', requireAdmin, (req, res) => {
-  const db = load(), list = db.scorers || [], log = (db.scoreLog || []).slice(-60).reverse();
-  const when = (iso) => new Date(iso).toLocaleString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  res.send(layout(req, 'Scorers', pageHead('Admin', 'Score panel') + `<div class="wrap">${adminNav('/admin/scorers')}
-    ${req.query.msg ? `<div class="toast">${esc(req.query.msg)}</div>` : ''}
-    <div class="card"><div class="card-h"><h2>Scorers</h2><span class="muted sm">${list.length}</span></div>
-      <p class="muted sm">These accounts get a <b>Score</b> link in the menu. They can enter a game's result, box score and who didn't play, and nothing else: no coins, picks, rosters, game details or voiding. Every save is logged below.</p>
-      ${list.length ? `<div class="scorer-list">${list.map((n) => `<form method="post" action="/admin/scorers/remove" class="scorer"><a href="/pickem/u/${esc(n)}">@${esc(n)}</a><input type="hidden" name="name" value="${esc(n)}"><button class="btn sm ghost danger" onclick="return confirm('Take @${esc(n)} off the score panel?')">Remove</button></form>`).join('')}</div>` : '<p class="empty">Nobody yet.</p>'}
-      <form method="post" action="/admin/scorers/add" class="form scorer-add"><label>Add a scorer<input name="name" placeholder="username" maxlength="16" autocapitalize="off" autocomplete="off" required></label><button class="btn">Add</button></form>
-    </div>
-    <div class="card"><div class="card-h"><h2>Scoring log</h2><span class="muted sm">latest ${log.length}</span></div>
-      ${log.length ? `<div class="scroll"><table class="tbl"><thead><tr><th class="l">When</th><th class="l">Who</th><th class="l">Game</th><th class="l">Before</th><th class="l">After</th></tr></thead><tbody>${log.map((e) => `<tr><td class="l">${esc(when(e.at))}</td><td class="l">@${esc(e.by)}</td><td class="l"><a href="/admin/game/${esc(e.game)}">#${esc(e.game)}</a></td><td class="l">${esc(e.before.score)} · ${esc(e.before.status)} · ${e.before.plays} plays</td><td class="l">${esc(e.after.score)} · ${esc(e.after.status)} · ${e.after.plays} plays${e.after.out ? ` · ${e.after.out} out` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No saves from the score panel yet.</p>'}
-    </div></div>`, { ticker: false }));
-});
-app.post('/admin/scorers/add', requireAdmin, async (req, res) => {
-  const name = String(req.body.name || '').trim().replace(/^@/, '').toLowerCase();
-  const back = (m) => res.redirect('/admin/scorers?msg=' + encodeURIComponent(m));
-  if (!pk.validName(name) || !(await getDoc(userKey(name), { fresh: true }))) return back(`There's no account called @${name}.`);
-  const db = load();
-  db.scorers = [...new Set([...(db.scorers || []), name])];
-  await save();
-  back(`@${name} is on the score panel.`);
-});
-app.post('/admin/scorers/remove', requireAdmin, async (req, res) => {
-  const db = load(), name = String(req.body.name || '');
-  db.scorers = (db.scorers || []).filter((n) => n !== name);
-  await save();
-  res.redirect('/admin/scorers?msg=' + encodeURIComponent(`@${name} was taken off the score panel.`));
-});
-
 // ---------- admin: each player's avatar move (the 3D avatar on his player page) ----------
 // Saved in db.avatarMoves (player id -> move id), so it rides along with the league data through deploys and backups; Auto
 // (no entry) is his default from emotes.js. The page previews a player's avatar doing the picked move.
@@ -3575,6 +3525,17 @@ app.post('/admin/gta', requireAdmin, async (req, res) => {
   res.redirect('/admin/gta?saved=1');
 });
 
+const LOGO_UPLOAD_SCRIPT = `<script>
+    // Logos: trim empty transparent margins, center on a square (logos show in square spots), shrink to 256px so pages stay fast.
+    function mflLogo(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{
+      if(/svg/.test(f.type)){inp.form.logo.value=r.result;return;}
+      const im=new Image();im.onload=()=>{const W=im.width,H=im.height,t=document.createElement('canvas');t.width=W;t.height=H;const g=t.getContext('2d');g.drawImage(im,0,0);
+        let x0=W,y0=H,x1=-1,y1=-1;try{const d=g.getImageData(0,0,W,H).data;for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(d[(y*W+x)*4+3]>8){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}}catch(e){}
+        if(x1<0){x0=0;y0=0;x1=W-1;y1=H-1;}
+        const cw=x1-x0+1,ch=y1-y0+1,s=Math.round(Math.max(cw,ch)*1.06),k=Math.min(1,256/s),c=document.createElement('canvas');c.width=c.height=Math.round(s*k);
+        c.getContext('2d').drawImage(t,x0,y0,cw,ch,Math.round((s-cw)/2*k),Math.round((s-ch)/2*k),Math.round(cw*k),Math.round(ch*k));
+        inp.form.logo.value=c.toDataURL('image/webp',0.86);};im.src=r.result;};r.readAsDataURL(f);}
+    </script>`; // the logo picker used on Admin > Teams and the team panel
 app.get('/admin/teams', requireAdmin, (req, res) => {
   const db = load();
   res.send(layout(req, 'Teams', pageHead('Admin', 'Edit Teams') + `<div class="wrap">${adminNav('/admin/teams')}${savedMsg(req)}
@@ -3592,22 +3553,12 @@ app.get('/admin/teams', requireAdmin, (req, res) => {
         <label class="chk"><input type="checkbox" name="clearLogo"> Remove current logo</label>
         <label class="wide">Roster: one per line as "Name | Tag" (tags: C, TR, Rd 1, FA…). Edit bios &amp; photos under Players.<textarea name="roster" rows="10">${esc(t.roster.map((p) => (p.tag ? `${p.name} | ${p.tag}` : p.name)).join('\n'))}</textarea></label>
       </div><div class="actions"><button class="btn">Save ${esc(t.name)}</button></div></form>`).join('')}</div>
-    <script>
-    // Logos: trim empty transparent margins, center on a square (logos show in square spots), shrink to 256px so pages stay fast.
-    function mflLogo(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{
-      if(/svg/.test(f.type)){inp.form.logo.value=r.result;return;}
-      const im=new Image();im.onload=()=>{const W=im.width,H=im.height,t=document.createElement('canvas');t.width=W;t.height=H;const g=t.getContext('2d');g.drawImage(im,0,0);
-        let x0=W,y0=H,x1=-1,y1=-1;try{const d=g.getImageData(0,0,W,H).data;for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(d[(y*W+x)*4+3]>8){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}}catch(e){}
-        if(x1<0){x0=0;y0=0;x1=W-1;y1=H-1;}
-        const cw=x1-x0+1,ch=y1-y0+1,s=Math.round(Math.max(cw,ch)*1.06),k=Math.min(1,256/s),c=document.createElement('canvas');c.width=c.height=Math.round(s*k);
-        c.getContext('2d').drawImage(t,x0,y0,cw,ch,Math.round((s-cw)/2*k),Math.round((s-ch)/2*k),Math.round(cw*k),Math.round(ch*k));
-        inp.form.logo.value=c.toDataURL('image/webp',0.86);};im.src=r.result;};r.readAsDataURL(f);}
-    </script>`, { ticker: false }));
+    ${LOGO_UPLOAD_SCRIPT}`, { ticker: false }));
 });
 app.post('/admin/teams/:id', requireAdmin, async (req, res) => {
   const db = load();
   const t = db.teams[req.params.id];
-  if (!t) return res.redirect('/admin/teams');
+  if (!t || t.archived) return res.redirect('/admin/teams'); // (an archived team's roster is frozen: old games read it)
   const b = req.body;
   const hex = (v, d) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : d);
   t.city = String(b.city || '').slice(0, 60); t.name = String(b.name || t.name).slice(0, 60);
@@ -3939,17 +3890,18 @@ app.get('/admin/transactions', requireAdmin, (req, res) => {
   const txs = [...(db.transactions || [])].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
   res.send(layout(req, 'Transactions', pageHead('Admin', 'Transactions', 'Trades move players between rosters (photos, bios and stats go with them).') + `<div class="wrap">${adminNav('/admin/transactions')}${savedMsg(req)}
     ${req.query.err ? `<p class="err">${esc(req.query.err)}</p>` : ''}
-    <form method="get" class="card form"><div class="fgrid"><label>Team A<select name="a">${teams.map((t) => `<option value="${t.id}" ${t.id === A.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label><label>Team B<select name="b">${teams.map((t) => `<option value="${t.id}" ${t.id === B.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label></div><div class="actions"><button class="btn ghost">Choose the two teams</button></div></form>
     <form method="post" class="card form">
-      <div class="card-h"><h2>Log a trade</h2></div><input type="hidden" name="type" value="trade"><input type="hidden" name="teamA" value="${esc(A.id)}"><input type="hidden" name="teamB" value="${esc(B.id)}">
-      <div class="trade-grid">${pick(A, 'outA')}<div class="trade-x">${icon('swap')}</div>${pick(B, 'outB')}</div>
+      <div class="card-h"><h2>Log a trade</h2></div><input type="hidden" name="type" value="trade">
+      <div class="fgrid"><label>Team A<select name="teamA">${teams.map((t) => `<option value="${esc(t.id)}" ${t.id === A.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label><label>Team B<select name="teamB">${teams.map((t) => `<option value="${esc(t.id)}" ${t.id === B.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label></div>
+      <p class="muted sm">Tick the players each of the two chosen teams sends (only the ticks under Team A and Team B count). Teams may also trade on their own at <a href="/team/trades">/team/trades</a>, with up to four teams in one deal.</p>
+      <div class="trade-grid">${teams.map((t) => pick(t, 'out_' + t.id)).join('')}</div>
       <div class="fgrid trade-plays">
-        <label>${esc(A.name)} first plays<input type="number" name="firstA" min="0" max="99" value="0" inputmode="numeric"></label>
-        <label>${esc(A.name)} last plays<input type="number" name="lastA" min="0" max="99" value="0" inputmode="numeric"></label>
-        <label>${esc(B.name)} first plays<input type="number" name="firstB" min="0" max="99" value="0" inputmode="numeric"></label>
-        <label>${esc(B.name)} last plays<input type="number" name="lastB" min="0" max="99" value="0" inputmode="numeric"></label>
+        <label>Team A first plays sent<input type="number" name="firstA" min="0" max="99" value="0" inputmode="numeric"></label>
+        <label>Team A last plays sent<input type="number" name="lastA" min="0" max="99" value="0" inputmode="numeric"></label>
+        <label>Team B first plays sent<input type="number" name="firstB" min="0" max="99" value="0" inputmode="numeric"></label>
+        <label>Team B last plays sent<input type="number" name="lastB" min="0" max="99" value="0" inputmode="numeric"></label>
       </div>
-      <p class="muted sm">Left to trade — ${esc(A.name)}: ${(() => { const l = playsLeft(db, A.id); return `${Math.max(0, l.first)} first, ${Math.max(0, l.last)} last`; })()} · ${esc(B.name)}: ${(() => { const l = playsLeft(db, B.id); return `${Math.max(0, l.first)} first, ${Math.max(0, l.last)} last`; })()}</p>
+      <p class="muted sm">Left to trade: ${teams.map((t) => { const l = playsLeft(db, t.id); return `${esc(t.abbr)} ${Math.max(0, l.first)} first, ${Math.max(0, l.last)} last`; }).join(' · ')}</p>
       <div class="fgrid"><label>Date<input type="date" name="date" value="${today()}"></label><label class="wide">Note (optional)<input name="note" placeholder="e.g. Team reps agreed at lunch"></label></div>
       <div class="actions"><button class="btn">Make trade</button></div>
     </form>
@@ -3964,9 +3916,9 @@ app.get('/admin/transactions', requireAdmin, (req, res) => {
         <label>Date<input type="date" name="date" value="${today()}"></label><label>Note<input name="note"></label>
         <div class="actions"><button class="btn ghost danger" onclick="return confirm('Remove this player from the roster?')">Release</button></div></form>
       <form method="post" class="card form"><div class="card-h"><h2>Fix a roster mistake</h2></div><input type="hidden" name="type" value="fix">
-        <p class="muted sm">Moves a player to another team without posting a transaction. Use it when someone was put on the wrong team.</p>
+        <p class="muted sm">Moves a player to the other team without posting a transaction. Use it when someone was put on the wrong team.</p>
         <label>Player<select name="player">${teams.map((t) => `<optgroup label="${esc(t.name)}">${t.roster.map((p) => `<option value="${t.id}|${esc(p.id)}">${esc(p.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
-        <label>Move to<select name="to">${teams.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></label>
+        <label>Move to<select name="to">${teams.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select></label>
         <div class="actions"><button class="btn">Move to that team</button></div></form>
       <form method="post" class="card form"><div class="card-h"><h2>Other news</h2></div><input type="hidden" name="type" value="note">
         <label>Team (optional)<select name="team"><option value="">—</option>${teams.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></label>
@@ -3983,7 +3935,7 @@ app.get('/admin/transactions', requireAdmin, (req, res) => {
       </div>
       <div class="actions"><button class="btn">Give plays</button></div>
     </form>
-    <div class="card"><div class="card-h"><h2>History</h2></div>${txs.map((t) => `<div class="tx-admin">${txLine(db, t)}<form method="post" action="/admin/transactions/${t.id}/delete"><button class="btn sm ghost" onclick="return confirm('Delete this entry? (It does not undo roster changes.)')">Delete</button></form></div>`).join('') || '<p class="muted">Nothing yet.</p>'}</div>
+    <div class="card"><div class="card-h"><h2>History</h2></div>${txs.map((t) => `<div class="tx-admin">${txLine(db, t)}${t.offer && !t.reversed && !t.reversal ? `<form method="post" action="/admin/transactions/${t.id}/reverse" onsubmit="return confirm('Reverse this whole team trade? Every player and play goes back, and the captains and reps are put back as they were.')"><button class="btn sm ghost danger">Reverse</button></form>` : ''}<form method="post" action="/admin/transactions/${t.id}/delete"><button class="btn sm ghost" onclick="return confirm('Delete this entry? (It does not undo roster changes.)')">Delete</button></form></div>`).join('') || '<p class="muted">Nothing yet.</p>'}</div>
   </div>`, { ticker: false }));
 });
 app.post('/admin/transactions', requireAdmin, async (req, res) => {
@@ -4008,8 +3960,8 @@ app.post('/admin/transactions', requireAdmin, async (req, res) => {
   }).filter(Boolean);
   if (b.type === 'trade') {
     const A = db.teams[b.teamA], B = db.teams[b.teamB];
-    if (!A || !B || A === B) return fail('Pick two different teams.');
-    const outA = arr(b.outA), outB = arr(b.outB);
+    if (!A || !B || A.archived || B.archived || A.id === B.id) return fail('Pick two different teams.');
+    const outA = arr(b['out_' + A.id]), outB = arr(b['out_' + B.id]);
     // first/last plays each side sends, never more than the team has left
     const la = playsLeft(db, A.id), lb = playsLeft(db, B.id);
     const fA = Math.min(intIn(b.firstA), Math.max(0, la.first)), lA = Math.min(intIn(b.lastA), Math.max(0, la.last));
@@ -4037,8 +3989,8 @@ app.post('/admin/transactions', requireAdmin, async (req, res) => {
     t.roster.splice(i, 1);
   } else if (b.type === 'fix') {
     const [tid, pid] = String(b.player || '').split('|');
-    const from = db.teams[tid], to = db.teams[b.to] && db.teams[b.to].id !== tid ? db.teams[b.to] : null;
-    if (!from || !to || !move(from, to, [pid]).length) return fail('Player not found.');
+    const from = db.teams[tid], to = db.teams[b.to];
+    if (!from || !to || from.archived || to.archived || from === to || !move(from, to, [pid]).length) return fail('Player not found.');
     await save();
     return res.redirect('/admin/transactions?saved=1');
   } else if (b.type === 'grant') {
@@ -4064,29 +4016,37 @@ app.post('/admin/transactions/:id/delete', requireAdmin, async (req, res) => {
 });
 
 // ---------- admin: team captains & reps ----------
+// The commissioner links site accounts to a team: exactly one captain and one rep per live team (team.captains / team.reps,
+// usernames). Captains and reps run the team panel (/team): both can score games and propose trades; only a captain accepts.
+// From then on the captain can name a new rep there, and a trade can change who the captain and rep are (teampanel.js).
 app.get('/admin/roles', requireAdmin, (req, res) => {
   const db = load();
   const teams = L.liveTeams(db);
-  const roleCol = (t, key, label) => `<h3 class="muted sm">${label}</h3>${(t[key] || []).length ? `<div class="scorer-list">${(t[key] || []).map((n) => `<form method="post" action="/admin/roles/remove" class="scorer"><span>@${esc(n)}</span><input type="hidden" name="team" value="${esc(t.id)}"><input type="hidden" name="name" value="${esc(n)}"><button class="btn sm ghost">Remove</button></form>`).join('')}</div>` : '<p class="muted sm">None yet.</p>'}`;
-  res.send(layout(req, 'Captains & reps', pageHead('Admin', 'Captains & reps', 'Link accounts to a team. Captains and reps can propose trades and chat; only a captain accepts or rejects a trade.') + `<div class="wrap">${adminNav('/admin/roles')}${savedMsg(req)}
+  const full = (t, key) => (t[key] || []).length >= 1;
+  const roleCol = (t, key, label, who) => `<h3 class="muted sm">${label}${who ? ` <small>(${esc(who)})</small>` : ''}</h3>${(t[key] || []).length ? `<div class="scorer-list">${(t[key] || []).map((n) => `<form method="post" action="/admin/roles/remove" class="scorer"><span>@${esc(n)}</span><input type="hidden" name="team" value="${esc(t.id)}"><input type="hidden" name="name" value="${esc(n)}"><button class="btn sm ghost">Remove</button></form>`).join('')}</div>` : '<p class="muted sm">None yet.</p>'}`;
+  const nameOf = (t, pid) => (t.roster.find((p) => p.id === pid) || {}).name || '';
+  res.send(layout(req, 'Captains & reps', pageHead('Admin', 'Captains & reps', 'Link accounts to a team: one captain and one rep each. Both can score games and propose trades; only a captain accepts a trade and runs the team (name, logo, colors, signings).') + `<div class="wrap">${adminNav('/admin/roles')}${savedMsg(req)}
     ${req.query.err ? `<p class="err">${esc(req.query.err)}</p>` : ''}
     <div class="fgrid2">${teams.map((t) => `<div class="card"><div class="card-h"><h2>${logo(t, 24)} ${esc(t.name)}</h2></div>
-      ${roleCol(t, 'captains', 'Captains')}${roleCol(t, 'reps', 'Reps')}
-      <form method="post" action="/admin/roles/add" class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><input type="hidden" name="team" value="${esc(t.id)}"><input name="name" placeholder="username" required pattern="[A-Za-z0-9_]+"><select name="role"><option value="captain">Captain</option><option value="rep">Rep</option></select><button class="btn sm">Add</button></form>
+      ${roleCol(t, 'captains', 'Captain', nameOf(t, t.captainPid))}${roleCol(t, 'reps', 'Rep', nameOf(t, t.repPid))}
+      ${full(t, 'captains') && full(t, 'reps') ? '<p class="muted sm">Both seats are filled. Remove one to put someone else in.</p>' : `<form method="post" action="/admin/roles/add" class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><input type="hidden" name="team" value="${esc(t.id)}"><input name="name" placeholder="username" required pattern="[A-Za-z0-9_]+"><select name="role">${full(t, 'captains') ? '' : '<option value="captain">Captain</option>'}${full(t, 'reps') ? '' : '<option value="rep">Rep</option>'}</select><button class="btn sm">Add</button></form>`}
     </div>`).join('')}</div>
-    <p class="muted sm">The account must already exist (the person signs up first). Usernames are case-insensitive. An account gets one role per team.</p>
+    <p class="muted sm">The account must already exist (the person signs up first). Usernames are case-insensitive. An account helps run one team only, and a team has one captain and one rep.</p>
   </div>`, { ticker: false }));
 });
 app.post('/admin/roles/add', requireAdmin, async (req, res) => {
   const db = load();
-  const t = db.teams[req.body.team];
+  const t = L.liveTeams(db).find((x) => x.id === req.body.team);
   const name = lc(req.body.name);
   const role = req.body.role === 'rep' ? 'reps' : 'captains';
-  if (!t || !name) return res.redirect('/admin/roles?err=' + encodeURIComponent('Pick a team and a username.'));
-  if (!(await getDoc(userKey(name), { fresh: true }))) return res.redirect('/admin/roles?err=' + encodeURIComponent(`No account @${name}. They need to sign up first.`));
-  t.captains = (t.captains || []).filter((n) => lc(n) !== name);
-  t.reps = (t.reps || []).filter((n) => lc(n) !== name);
-  t[role] = [...(t[role] || []), name];
+  const err = (m) => res.redirect('/admin/roles?err=' + encodeURIComponent(m));
+  if (!t || !name) return err('Pick a team and a username.');
+  if (!(await getDoc(userKey(name), { fresh: true }))) return err(`No account @${name}. They need to sign up first.`);
+  const other = TR.staffOf(db, name);
+  if (other && other.team.id !== t.id) return err(`@${name} already helps run ${other.team.name}. Remove that first.`);
+  if ((t.captains || []).some((n) => lc(n) === name) || (t.reps || []).some((n) => lc(n) === name)) return err(`@${name} already has a seat on ${t.name}.`);
+  if ((t[role] || []).length >= 1) return err(`${t.name} already has a ${role === 'reps' ? 'rep' : 'captain'}. Remove them first.`);
+  t[role] = [name];
   await save();
   res.redirect('/admin/roles?saved=1');
 });
@@ -4096,113 +4056,6 @@ app.post('/admin/roles/remove', requireAdmin, async (req, res) => {
   const name = lc(req.body.name);
   if (t) { t.captains = (t.captains || []).filter((n) => lc(n) !== name); t.reps = (t.reps || []).filter((n) => lc(n) !== name); await save(); }
   res.redirect('/admin/roles?saved=1');
-});
-
-// ---------- team trade panel (captains & reps) ----------
-const tradeMsg = (req) => { const m = { sent: 'Trade sent ✓', accepted: 'Trade accepted — the players have moved ✓', rejected: 'Trade rejected.', cancelled: 'Trade cancelled.' }[req.query.msg]; return m ? `<div class="toast">${esc(m)}</div>` : (req.query.err ? `<div class="toast bad">${esc(req.query.err)}</div>` : ''); };
-function tradeCard(db, name, t) {
-  const from = db.teams[t.from], to = db.teams[t.to], r = tradeRights(db, name, t);
-  const side = (team, ids) => ids.length ? ids.map((id) => esc(rosterName(team, id))).join(', ') : 'nothing';
-  const when = new Date(t.at).toLocaleString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  const badge = { open: 'Open', accepted: 'Accepted', rejected: 'Rejected', cancelled: 'Cancelled' }[t.status];
-  const chat = `<div class="tr-chat">${(t.chat || []).map((c) => `<div class="tr-msg ${c.by === 'system' ? 'sys' : lc(c.by) === lc(name) ? 'me' : ''}"><b>${c.by === 'system' ? 'Note' : '@' + esc(c.by)}</b> ${esc(c.text)} <small>${esc(new Date(c.at).toLocaleString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }))}</small></div>`).join('') || '<p class="muted sm">No messages yet.</p>'}</div>
-    ${r.canChat ? `<form method="post" action="/trade/${t.id}/chat" class="tr-say"><input name="text" maxlength="400" placeholder="Message…" required autocomplete="off"><button class="btn sm">Send</button></form>` : ''}`;
-  return `<div class="card tr tr-${t.status}" id="t${t.id}"><div class="card-h"><h2>${logo(from, 22)} ${esc(from.name)} → ${logo(to, 22)} ${esc(to.name)}</h2><span class="tag tx-trade">${badge}</span></div>
-    <p class="tr-terms"><b>${esc(from.name)} send:</b> ${side(from, t.out)}<br><b>${esc(to.name)} send:</b> ${side(to, t.in)}</p>
-    ${t.note ? `<p class="muted sm">&ldquo;${esc(t.note)}&rdquo;</p>` : ''}
-    <p class="muted sm">By @${esc(t.by)} · ${esc(when)}${t.decidedBy && t.decidedBy !== 'system' ? ` · ${esc(t.status)} by @${esc(t.decidedBy)}` : ''}</p>
-    ${r.canDecide || r.canCancel ? `<div class="tr-acts">
-      ${r.canDecide ? `<form method="post" action="/trade/${t.id}/accept" onsubmit="return confirm('Accept this trade? The players move right away.')"><button class="btn">Accept</button></form><form method="post" action="/trade/${t.id}/reject"><button class="btn ghost">Reject</button></form>` : ''}
-      ${r.canCancel ? `<form method="post" action="/trade/${t.id}/cancel"><button class="btn ghost danger">Cancel</button></form>` : ''}
-    </div>` : ''}
-    ${chat}</div>`;
-}
-app.get('/trade', (req, res) => {
-  const db = load();
-  const name = currentUser(req);
-  if (!name) return res.redirect('/pickem/login?next=/trade');
-  const st = staffTeam(db, name);
-  if (!st) return res.send(layout(req, 'Trades', pageHead('Trades', 'Team trades', 'Propose and manage trades for your team.') + `<div class="wrap"><div class="card"><p>Your account isn't set as a captain or rep of a team. Ask the commissioner to add you on the admin Captains &amp; reps page.</p></div></div>`));
-  const me = st.team, them = otherTeamOf(db, me.id), role = st.role;
-  const mine = (db.teamTrades || []).filter((t) => t.from === me.id || t.to === me.id).sort((a, b) => b.at.localeCompare(a.at));
-  const decide = mine.filter((t) => t.status === 'open' && t.to === me.id && role === 'captain');
-  const open = mine.filter((t) => t.status === 'open' && !decide.includes(t));
-  const past = mine.filter((t) => t.status !== 'open');
-  const roster = (team, nm) => team.roster.map((p) => `<label class="tr-pick"><input type="checkbox" name="${nm}" value="${esc(p.id)}">${avatar(team, p, 30)}<span>${esc(p.name)}</span></label>`).join('');
-  res.send(layout(req, 'Trades', pageHead('Trades', `${me.name} — trades`, `You are a ${role} of the ${esc(me.name)}. ${role === 'captain' ? 'You can propose, accept and reject trades.' : 'You can propose trades and chat; a captain accepts them.'}`) + `<div class="wrap">${tradeMsg(req)}
-    ${them ? `<form method="post" action="/trade/new" class="card form tr-new">
-      <div class="card-h"><h2>Propose a trade to ${logo(them, 22)} ${esc(them.name)}</h2></div>
-      <div class="tr-cols">
-        <div><h3 class="muted sm">${esc(me.name)} send</h3><div class="tr-roster">${roster(me, 'out')}</div></div>
-        <div><h3 class="muted sm">${esc(them.name)} send</h3><div class="tr-roster">${roster(them, 'in')}</div></div>
-      </div>
-      <label class="wide">Message (optional)<input name="note" maxlength="200" placeholder="e.g. you get my best receiver, I need a defender"></label>
-      <div class="actions"><button class="btn">Send trade offer</button></div>
-    </form>` : '<div class="card"><p class="muted">There is no other team to trade with yet.</p></div>'}
-    ${decide.length ? `<h2 class="sec">Needs your decision</h2>${decide.map((t) => tradeCard(db, name, t)).join('')}` : ''}
-    ${open.length ? `<h2 class="sec">Open offers</h2>${open.map((t) => tradeCard(db, name, t)).join('')}` : ''}
-    ${past.length ? `<h2 class="sec">History</h2>${past.map((t) => tradeCard(db, name, t)).join('')}` : ''}
-    ${!mine.length ? '<p class="muted">No trades yet. Propose one above.</p>' : ''}
-  </div>`));
-});
-app.post('/trade/new', async (req, res) => {
-  const db = load();
-  const name = currentUser(req);
-  const st = name && staffTeam(db, name);
-  if (!st) return res.redirect('/trade');
-  const me = st.team, them = otherTeamOf(db, me.id);
-  if (!them) return res.redirect('/trade?err=' + encodeURIComponent('No other team to trade with.'));
-  const arr = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
-  const out = arr(req.body.out).filter((id) => me.roster.some((p) => p.id === id));
-  const inc = arr(req.body.in).filter((id) => them.roster.some((p) => p.id === id));
-  if (!out.length && !inc.length) return res.redirect('/trade?err=' + encodeURIComponent('Pick at least one player.'));
-  if (openTrades(db, me.id).filter((t) => t.from === me.id).length >= 8) return res.redirect('/trade?err=' + encodeURIComponent('You have too many open offers. Cancel one first.'));
-  db.teamTrades = db.teamTrades || []; db.nextTrade = db.nextTrade || 1;
-  db.teamTrades.push({ id: db.nextTrade++, from: me.id, to: them.id, by: name, out, in: inc, note: String(req.body.note || '').slice(0, 200), status: 'open', at: new Date().toISOString(), chat: [] });
-  await save();
-  res.redirect('/trade?msg=sent');
-});
-app.post('/trade/:id/accept', (req, res) => tradeLock(async () => {
-  const db = load();
-  const name = currentUser(req);
-  const t = (db.teamTrades || []).find((x) => String(x.id) === req.params.id);
-  if (!t || t.status !== 'open' || !isCaptainOf(db.teams[t.to], name)) return res.redirect('/trade');
-  const from = db.teams[t.from], to = db.teams[t.to];
-  const gone = (team, ids) => ids.filter((id) => !team.roster.some((p) => p.id === id));
-  if (gone(from, t.out).length || gone(to, t.in).length) {
-    t.status = 'cancelled'; t.decidedBy = 'system'; t.decidedAt = new Date().toISOString();
-    (t.chat = t.chat || []).push({ by: 'system', text: 'A player in this trade is no longer on the roster, so it was cancelled.', at: new Date().toISOString() });
-    await save();
-    return res.redirect('/trade?err=' + encodeURIComponent('A player had already moved — the trade was cancelled.'));
-  }
-  const outNames = movePlayers(from, to, t.out), inNames = movePlayers(to, from, t.in);
-  db.transactions = db.transactions || []; db.nextTx = db.nextTx || 1;
-  db.transactions.push({ id: db.nextTx++, date: today(), type: 'trade', team: from.id, team2: to.id, out: outNames, in: inNames, note: `Agreed by @${t.by} and @${name}` });
-  t.status = 'accepted'; t.decidedBy = name; t.decidedAt = new Date().toISOString();
-  await save();
-  res.redirect('/trade?msg=accepted#t' + t.id);
-}));
-app.post('/trade/:id/reject', async (req, res) => {
-  const db = load();
-  const name = currentUser(req);
-  const t = (db.teamTrades || []).find((x) => String(x.id) === req.params.id);
-  if (t && t.status === 'open' && isCaptainOf(db.teams[t.to], name)) { t.status = 'rejected'; t.decidedBy = name; t.decidedAt = new Date().toISOString(); await save(); }
-  res.redirect('/trade?msg=rejected');
-});
-app.post('/trade/:id/cancel', async (req, res) => {
-  const db = load();
-  const name = currentUser(req);
-  const t = (db.teamTrades || []).find((x) => String(x.id) === req.params.id);
-  if (t && t.status === 'open' && isStaffOf(db.teams[t.from], name)) { t.status = 'cancelled'; t.decidedBy = name; t.decidedAt = new Date().toISOString(); await save(); }
-  res.redirect('/trade?msg=cancelled');
-});
-app.post('/trade/:id/chat', async (req, res) => {
-  const db = load();
-  const name = currentUser(req);
-  const t = (db.teamTrades || []).find((x) => String(x.id) === req.params.id);
-  const text = String(req.body.text || '').trim().slice(0, 400);
-  if (t && text && tradeRights(db, name, t).canChat) { (t.chat = t.chat || []).push({ by: name, text, at: new Date().toISOString() }); await save(); }
-  res.redirect('/trade#t' + req.params.id);
 });
 
 // ---------- admin: pick'em ----------
@@ -4434,6 +4287,8 @@ try { require('./dunkpage')(app, { esc, icon, coins, layout, load, refresh, getD
 // Every way to earn coins (/coins).
 Object.assign(earnH, { esc, icon, layout, pageHead, load, currentUser, loadAccount, ACHIEVEMENT_COINS, dailyInfo, addDays, today, packPrices, arcade: () => arcadeApi, TZ, getDoc });
 require('./earn')(app, earnH);
+// The team panel for captains and reps: scoring, trades, team management (/team, /trade-rules).
+require('./teampanel')(app, { load, save, esc, icon, layout, pageHead, currentUser, logo, avatar, today, TZ, requireAdmin, shortDate, time12, gameForm, readGame, statusBadge, gameLabel, slug, playsLeft, grantedPlays, intIn, tagName, playerUrl, shrinkLogos, LOGO_UPLOAD_SCRIPT, listDocs });
 
 app.use((req, res) => res.status(404).send(layout(req, 'Not Found', pageHead('404', 'Page not found', '<a href="/">Back home →</a>'))));
 // A server error shows a normal page (plain text made phones save it as a file), with no error details in it.
