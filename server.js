@@ -63,7 +63,7 @@ const strayHost = (h) => { const x = hostOnly(h).replace(/:\d+$/, ''); return /\
 app.get('/healthz', (req, res) => res.type('text').send('ok'));
 // The new 4-team MFL is being built: everyone but a logged-in admin sees a "coming soon" screen. The admin panel, static
 // files and media stay reachable. Set COMING_SOON to false at launch.
-const COMING_SOON = true;
+const COMING_SOON = !process.env.MFL_PREVIEW; // MFL_PREVIEW=1 only for local testing
 const SOON_OPEN = /^\/(admin|static|media|healthz|robots\.txt|favicon)/;
 app.use((req, res, next) => {
   if (!COMING_SOON || SOON_OPEN.test(req.path) || adminSession(req)) return next();
