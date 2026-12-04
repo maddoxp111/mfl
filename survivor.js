@@ -9,12 +9,14 @@ const PRIZE = 250; // coins for winning a round
 const isFinal = require('./settle').settled; // payouts wait for the score lock (settle.js)
 
 function scored(db, g, team, pid) {
-  const p = db.teams[team]?.roster.find((x) => x.id === pid);
+  const p = (require('./settle').rosterOf(db, g, team) || []).find((x) => x.id === pid);
   if (!p) return false;
   return (g.events || []).some((e) => e.type === 'TD' && e.team === team && (e.player || '').toLowerCase() === p.name.toLowerCase());
 }
 const teamOf = (db, pid) => (Object.values(db.teams).find((t) => !t.archived && t.roster.some((p) => p.id === pid)) || Object.values(db.teams).find((t) => t.roster.some((p) => p.id === pid)))?.id;
-const sideOf = (db, g, pid) => [g.home, g.away].find((tid) => (db.teams[tid]?.roster || []).some((p) => p.id === pid)) || null;
+const ST = require('./settle');
+// His side in game g: the rosters as they were if a trade has happened since (g.rosterSnap), else the teams' rosters (frozen for old games).
+const sideOf = (db, g, pid) => ST.snapSide(g, pid) || [g.home, g.away].find((tid) => (db.teams[tid]?.roster || []).some((p) => p.id === pid)) || null;
 // A step of the pool is a slot: all the games that kick off together (old 2-team games: one per slot; the 4-team league
 // plays two a day). `rep` (first by id) is the game id picks are stored under; a pick may be any player in the slot's games.
 const slotKey = (g) => `${g.date} ${g.time}`;

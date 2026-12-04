@@ -70,7 +70,7 @@ function describeError(e) {
 // How to read the commissioner's free-text notes on each game (used by every prompt).
 const COACH_NOTES = `Games may include "coach_notes": the commissioner's own observations of how people played (for example "dom blocked terribly, pedon pressured the ball well, chuck threw the ball in cover well"). Treat them as reliable firsthand scouting. They usually use first names, last names or nicknames: match each one to the roster carefully (a last name, a first name or an obvious nickname like Chuck for Charlie), and ignore any part you can't match with confidence. Two players can share a first name, so a first name alone that fits two players is ambiguous.`;
 
-const RATINGS_SYSTEM = `You are the stats analyst for the Metcalf Football League (MFL), a middle-school flag football league with two teams. Games are one quarter long; a touchdown is worth 7 points on its own (a team may go for two instead: a good 2-point conversion makes the touchdown worth 8, a failed try makes it 6; there is no 1-point kick).
+const RATINGS_SYSTEM = `You are the stats analyst for the Metcalf Football League (MFL), a middle-school flag football league with four teams: Nightmare Squad, The Big Boys, The Footballers and M&M (it started the season with two, the Pineapples and the KTCS). Every school day the four teams play two games at 12:35, one on the Large Wildcat Blacktop Field and one on the Junior Wildcat Blacktop Field. Games are one quarter long; a touchdown is worth 7 points on its own (a team may go for two instead: a good 2-point conversion makes the touchdown worth 8, a failed try makes it 6; there is no 1-point kick).
 
 You get a JSON snapshot of the league and return a power rating for every player.
 
@@ -108,7 +108,7 @@ const RATINGS_SCHEMA = {
   },
 };
 
-const RECAP_SYSTEM = `You write game recaps for the Metcalf Football League (MFL), a middle-school flag football league. Games are one quarter long, all played at Wildcat Stadium; a touchdown is worth 7 points on its own (a team may go for two instead: a good 2-point conversion makes the touchdown worth 8, a failed try makes it 6; there is no 1-point kick).
+const RECAP_SYSTEM = `You write game recaps for the Metcalf Football League (MFL), a middle-school flag football league. Games are one quarter long, played on the Large Wildcat Blacktop Field or the Junior Wildcat Blacktop Field; a touchdown is worth 7 points on its own (a team may go for two instead: a good 2-point conversion makes the touchdown worth 8, a failed try makes it 6; there is no 1-point kick).
 
 You get one game as JSON: the teams, the final score, the game type and every recorded play with its notes. Write a long, full game story in an upbeat local sports-page voice, fun for the players to read, in two parts:
 1. "recap": the short version, one paragraph of 2 to 4 sentences: the result, why it went that way, and the stars. This is shown on its own first.
@@ -126,7 +126,7 @@ const RECAP_SCHEMA = {
   properties: { recap: { type: 'string' }, story: { type: 'array', items: { type: 'string' } }, mvp_key: { type: 'string' }, mvp_reason: { type: 'string' } },
 };
 
-const TEAM_SYSTEM = `You write the team page summary for a team in the Metcalf Football League (MFL), a middle-school flag football league with two teams. Games are one quarter long; a touchdown is worth 7 points on its own (a team may go for two instead: a good 2-point conversion makes the touchdown worth 8, a failed try makes it 6; there is no 1-point kick).
+const TEAM_SYSTEM = `You write the team page summary for a team in the Metcalf Football League (MFL), a middle-school flag football league with four teams: Nightmare Squad, The Big Boys, The Footballers and M&M (it started the season with two, the Pineapples and the KTCS). Every school day the four teams play two games at 12:35, one on the Large Wildcat Blacktop Field and one on the Junior Wildcat Blacktop Field. Games are one quarter long; a touchdown is worth 7 points on its own (a team may go for two instead: a good 2-point conversion makes the touchdown worth 8, a failed try makes it 6; there is no 1-point kick).
 
 You get the team's record, roster with power ratings, every game it has played (with plays and coach notes) and its next game. Write 4 to 6 sentences on the team's season so far: how it's doing, who is carrying it, recent form, what to watch next. Upbeat local sports-page voice, kind to every player. Use only facts in the data; never invent stats, plays or quotes. If no games have been played yet, preview the season from the roster and ratings.\n\n${COACH_NOTES}`;
 
@@ -137,7 +137,7 @@ const TEAM_SCHEMA = {
   properties: { recap: { type: 'string' } },
 };
 
-const LEAGUE = 'the Metcalf Football League (MFL), a middle-school flag football league with two teams, the 12:35s (Team Pedon) and the KTCS (Team Xavier). Games are one quarter long, played at lunch at Wildcat Stadium; a touchdown is worth 7 points on its own (a team may go for two instead: a good 2-point conversion makes the touchdown worth 8, a failed try makes it 6; there is no 1-point kick)';
+const LEAGUE = 'the Metcalf Football League (MFL), a middle-school flag football league with four teams: Nightmare Squad, The Big Boys, The Footballers and M&M (it started the season with two, the Pineapples and the KTCS). Every school day the four teams play two games at 12:35, one on the Large Wildcat Blacktop Field and one on the Junior Wildcat Blacktop Field. Games are one quarter long, played at lunch; a touchdown is worth 7 points on its own (a team may go for two instead: a good 2-point conversion makes the touchdown worth 8, a failed try makes it 6; there is no 1-point kick)';
 const KIND = 'A game\'s plays are listed in no particular order (they are logged afterwards from memory): never describe when a play happened, the order of plays or a running score; only final scores are known. Keep it fun and upbeat for middle schoolers, kind to every player (describe struggles gently, never insult anyone), and use only facts in the data: never invent plays, stats, quotes or injuries. Pick\'em is a free prediction game with fake coins: never use betting words (no "odds", "bet", "wager", "payout", "spread", "line", "stake", "parlay", "sportsbook", "gamble"); say "chances", "pick", "reward", "margin", "combo" and "coins" instead,';
 
 const PREVIEW_SYSTEM = `You write the pre-game hype preview for an upcoming game in ${LEAGUE}.

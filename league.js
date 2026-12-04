@@ -45,7 +45,7 @@ const liveTeams = (db) => Object.values(db.teams || {}).filter((t) => !t.archive
 const isFour = (db) => !!(db.league && db.league.format === 4);
 const isArchivedGame = (db, g) => !!(g && (g.era === 'two-team' || isArchivedTeam(db.teams[g.home]) || isArchivedTeam(db.teams[g.away])));
 // The side of game g whose roster (frozen for old games) has this player, or null.
-const sideOf = (db, g, pid) => [g.home, g.away].find((tid) => (db.teams[tid]?.roster || []).some((p) => p.id === pid)) || null;
+const sideOf = (db, g, pid) => (g.rosterSnap ? [g.home, g.away].find((t) => (g.rosterSnap[t] || []).some((p) => p.id === pid)) : null) || [g.home, g.away].find((tid) => (db.teams[tid]?.roster || []).some((p) => p.id === pid)) || null;
 // A player's team now (live teams first, then anyone, for a released or archived-only player).
 function currentTeamOf(db, pid) {
   for (const t of liveTeams(db)) { const p = t.roster.find((x) => x.id === pid); if (p) return { t, p }; }
