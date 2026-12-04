@@ -605,7 +605,7 @@ module.exports = function (app, h) {
   // ---------- depth chart ----------
   app.get('/team/depth', safe((req, res) => {
     const c = ctx(req, res); if (!c) return;
-    const { team: t } = c, d = t.depth || {}, isCap = c.role === 'captain';
+    const { team: t } = c, d = t.depth || {}, isCap = c.role === 'captain' || c.role === 'rep'; // captains and reps both set the depth chart
     const sel = (key, i) => `<select name="d_${key}_${i}" ${isCap ? '' : 'disabled'}><option value="">${i === 0 ? 'Starter' : 'Backup ' + i}</option>${t.roster.map((p) => `<option value="${esc(p.id)}" ${(d[key] || [])[i] === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`;
     res.send(page(req, c, 'Depth chart', `Who plays where. ${isCap ? 'It shows on your team page.' : 'Only your captain can change it.'}`, `
       ${isCap ? `<form method="post" action="/team/depth" class="card form"><div class="depth-grid edit">${POS.map(([k, n]) => `<div class="depth-pos"><small>${esc(n)}</small>${[0, 1, 2].map((i) => sel(k, i)).join('')}</div>`).join('')}</div>
@@ -614,7 +614,7 @@ module.exports = function (app, h) {
       : `<div class="card"><p class="note">Only your captain can change the depth chart. This is how it is set now.</p><div class="depth-grid">${POS.map(([k, n]) => { const ps = (d[k] || []).map((id) => t.roster.find((p) => p.id === id)).filter(Boolean); return `<div class="depth-pos"><small>${esc(n)}</small>${ps.length ? `<div class="depth-st">${esc(ps[0].name)}</div>${ps.length > 1 ? `<div class="depth-bk"><span>Backups</span> ${ps.slice(1).map((p) => esc(p.name)).join(', ')}</div>` : ''}` : '<div class="depth-bk">Not set</div>'}</div>`; }).join('')}</div></div>`}`, '/team/depth'));
   }));
   app.post('/team/depth', safe(async (req, res) => {
-    const c = ctx(req, res); if (!c || !needCaptain(c, res, '/team/depth')) return;
+    const c = ctx(req, res); if (!c) return; // captain or rep (ctx only lets team staff in)
     const { team: t } = c, ok = new Set(t.roster.map((p) => p.id)), depth = {};
     for (const [k] of POS) {
       const list = [];
