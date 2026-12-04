@@ -60,6 +60,22 @@ const SITE_HOST = new URL(SITE_URL).host.toLowerCase();
 const hostOnly = (h) => String(h || '').split(',')[0].trim().toLowerCase();
 const strayHost = (h) => { const x = hostOnly(h).replace(/:\d+$/, ''); return /\.(up\.railway\.app|rlwy\.net|vercel\.app)$/.test(x) || /^\d{1,3}(\.\d{1,3}){3}$/.test(x); };
 app.get('/healthz', (req, res) => res.type('text').send('ok'));
+// The new 4-team MFL is being built: everyone but a logged-in admin sees a "coming soon" screen. The admin panel, static
+// files and media stay reachable. Set COMING_SOON to false at launch.
+const COMING_SOON = true;
+const SOON_OPEN = /^\/(admin|static|media|healthz|robots\.txt|favicon)/;
+app.use((req, res, next) => {
+  if (!COMING_SOON || SOON_OPEN.test(req.path) || adminSession(req)) return next();
+  res.status(503).set({ 'Retry-After': '86400', 'Cache-Control': 'no-store' }).type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The new MFL is coming soon</title><meta name="robots" content="noindex"><link rel="icon" href="/static/mfl-logo.webp">
+<style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(1200px 600px at 50% -10%,#1d2233,#07080c 60%);color:#f2f4f8;font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Display","Inter",system-ui,sans-serif;text-align:center;padding:32px 16px}
+.w{max-width:760px;width:100%}.mfl{width:96px;height:96px;object-fit:contain;filter:drop-shadow(0 8px 30px rgba(0,0,0,.6))}h1{font-size:clamp(30px,7vw,54px);line-height:1.05;margin:18px 0 10px;letter-spacing:-.02em;font-weight:800}
+p{color:#a3a9b8;margin:0 auto 28px;max-width:520px}.t{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;align-items:center}.t img{width:100%;height:auto;max-height:110px;object-fit:contain;filter:drop-shadow(0 6px 18px rgba(0,0,0,.55))}
+@media(max-width:560px){.t{grid-template-columns:repeat(2,1fr);gap:18px}}.k{display:inline-block;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#8b93a7;border:1px solid #2a3042;border-radius:99px;padding:5px 12px;margin-top:30px}</style></head>
+<body><div class="w"><img class="mfl" src="/static/mfl-logo.webp" alt="MFL"><h1>The new MFL is coming soon</h1><p>Four teams. Every school day. A brand-new site. The Metcalf Football League is getting rebuilt from the ground up.</p>
+<div class="t"><img src="/static/teams/nightmare.webp" alt="Nightmare Squad"><img src="/static/teams/bigboys.webp" alt="The Big Boys"><img src="/static/teams/footballers.webp" alt="The Footballers"><img src="/static/teams/mm.webp" alt="M&amp;M"></div>
+<span class="k">Metcalf Football League</span></div></body></html>`);
+});
 app.use((req, res, next) => {
   if (process.env.CANONICAL_REDIRECT === '0' || (req.method !== 'GET' && req.method !== 'HEAD')) return next();
   const fwd = req.headers['x-forwarded-host'], seen = fwd ? hostOnly(fwd) : req.headers['x-vercel-id'] ? SITE_HOST : hostOnly(req.headers.host);
