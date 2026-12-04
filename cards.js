@@ -911,10 +911,10 @@ const bbBestPos = (a) => BB_POS.reduce((b, p) => (BB_FIT[p](a) > BB_FIT[b](a) ? 
 
 // Fantasy points for one player in one game.
 // A QB who throws 10 TD passes on a Base card scores 350 points (plus 10 for the win).
-const SCORING = { td: 50, pass: 35, int: 30, catch: 15, sack: 20, pbu: 10, flag: 5, big: 15, picked: -25, mvp: 25, win: 10 };
+const SCORING = { td: 50, pass: 35, int: 30, catch: 15, sack: 20, pbu: 10, flag: 5, big: 15, picked: -25, mvp: 25, win: 10, two: 10 };
 // Every fantasy point pays this many coins: that QB's 350 points earn 35,000 coins.
 const COINS_PER_POINT = 100;
-const SCORING_LABEL = { flat: 'Card bonus', td: 'Touchdown catch or run', pass: 'TD pass', int: 'Interception', catch: 'Notable catch', sack: 'Sack', pbu: 'Pass breakup', flag: 'Flag pull', big: 'Notable play', picked: 'Threw an INT', mvp: 'Game MVP', win: 'Team win' };
+const SCORING_LABEL = { flat: 'Card bonus', td: 'Touchdown catch or run', two: '2-point conversion', pass: 'TD pass', int: 'Interception', catch: 'Notable catch', sack: 'Sack', pbu: 'Pass breakup', flag: 'Flag pull', big: 'Notable play', picked: 'Threw an INT', mvp: 'Game MVP', win: 'Team win' };
 const STAT_CAT = { TD: 'td', INT: 'int', CATCH: 'catch', SACK: 'sack', PBU: 'pbu', FLAG: 'flag', PLAY: 'big' };
 
 // The Lineup: 11 cards of different players, one per position. Modern Bowl uses the first 8;
@@ -1487,13 +1487,13 @@ function collection(user) {
 }
 
 // ---------- fantasy scoring ----------
-const isFinal = (g) => g.status === 'final' && g.homeScore != null && g.awayScore != null;
+const isFinal = require('./settle').settled; // payouts wait for the score lock (settle.js)
 // Raw stat lines for everyone in a game: { "team|pid": { td: 1, pass: 0, ... } }.
 function gameLines(db, g, mvpKey) {
   const lines = {};
   const w = g.homeScore > g.awayScore ? g.home : g.awayScore > g.homeScore ? g.away : null;
   for (const tid of [g.home, g.away]) {
-    for (const p of db.teams[tid]?.roster || []) {
+    for (const p of require('./settle').rosterOf(db, g, tid)) {
       if (pk.isOut(g, tid, p.id)) continue;
       const n = p.name.toLowerCase(), L = { td: 0, pass: 0, int: 0, catch: 0, sack: 0, pbu: 0, flag: 0, big: 0, picked: 0, mvp: 0, win: w === tid ? 1 : 0 };
       for (const e of g.events || []) {
@@ -1501,6 +1501,7 @@ function gameLines(db, g, mvpKey) {
         if (e.team === tid && who === n && STAT_CAT[e.type]) L[STAT_CAT[e.type]]++;
         if (e.type === 'TD' && e.team === tid && by === n) L.pass++;
         if (e.type === 'INT' && e.team !== tid && by === n) L.picked++;
+        if (e.type === 'TD' && e.team === tid && e.two === 'good' && (e.twoBy || '').toLowerCase() === n) L.two = (L.two || 0) + 1; // a good 2-point conversion (only on games that have one)
       }
       if (mvpKey === tid + '|' + p.id) L.mvp = 1;
       lines[tid + '|' + p.id] = L;
@@ -1546,7 +1547,7 @@ function fantasy(db, user, mvpOf) {
     const m = mvpOf ? mvpOf(g) : null;
     const lines = gameLines(db, g, m);
     // Each card keeps its Lineup position (QB, WR2...) for the breakdown.
-    const cards = ids.map((id, i) => ({ c: id && cardInfo(db, id), pos: LINEUP_POS[i] || '' })).filter((x) => x.c).map(({ c, pos }) => ({ c, pos, ...cardScore(c, lines[(g.home === c.t.id || g.away === c.t.id ? c.t.id : sideOf(db, g, c.pid) || c.t.id) + '|' + c.pid]) }));
+    const cards = ids.map((id, i) => ({ c: id && cardInfo(db, id), pos: LINEUP_POS[i] || '' })).filter((x) => x.c).map(({ c, pos }) => ({ c, pos, ...cardScore(c, lines[(require('./settle').snapSide(g, c.pid) || (g.home === c.t.id || g.away === c.t.id ? c.t.id : sideOf(db, g, c.pid) || c.t.id)) + '|' + c.pid]) }));
     const total = Math.round(cards.reduce((s, x) => s + x.pts, 0));
     results.push({ g, cards, total });
   }

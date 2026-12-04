@@ -6,7 +6,7 @@
 const pk = require('./pickem');
 
 const PRIZE = 250; // coins for winning a round
-const isFinal = (g) => g.status === 'final' && g.homeScore != null && g.awayScore != null;
+const isFinal = require('./settle').settled; // payouts wait for the score lock (settle.js)
 
 function scored(db, g, team, pid) {
   const p = db.teams[team]?.roster.find((x) => x.id === pid);

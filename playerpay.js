@@ -8,6 +8,7 @@ const PAYOUTS = {
   win: 100000, //      his team wins the game
   tdScored: 150000, // he scores a TD (a catch or a run)
   tdPass: 150000, //   he throws a TD pass
+  two: 25000, //       he scores a good 2-point conversion (a small bonus on top of the touchdown)
   int: 100000, //      he intercepts a pass
   pbu: 25000, //       pass breakup
   catch: 25000, //     notable catch: the least it pays; the AI review of its note can pay up to 4x (aiPay below)
@@ -16,14 +17,14 @@ const PAYOUTS = {
   pen: -25000, //      a penalty called on him
   flag: 0, //          flag pull (he pulled someone's flag)
 };
-const LABELS = { win: 'Team win', tdScored: 'TD scored', tdPass: 'TD pass', int: 'Interception', pbu: 'Pass breakup', catch: 'Notable catch', play: 'Notable play', threwInt: 'Interception thrown', pen: 'Penalty', flag: 'Flag pull' };
-const RULES = { win: 'his team wins the game', tdScored: 'he scores a touchdown (catch or run)', tdPass: 'he throws a touchdown pass', int: 'he intercepts a pass', pbu: 'he breaks up a pass', catch: 'he makes a notable catch', play: 'he makes a notable play', threwInt: 'he throws an interception', pen: 'a penalty is called on him', flag: 'he pulls a flag' };
+const LABELS = { win: 'Team win', tdScored: 'TD scored', tdPass: 'TD pass', two: '2-point conversion', int: 'Interception', pbu: 'Pass breakup', catch: 'Notable catch', play: 'Notable play', threwInt: 'Interception thrown', pen: 'Penalty', flag: 'Flag pull' };
+const RULES = { win: 'his team wins the game', tdScored: 'he scores a touchdown (catch or run)', tdPass: 'he throws a touchdown pass', two: 'he scores a good 2-point conversion (the touchdown is worth 8)', int: 'he intercepts a pass', pbu: 'he breaks up a pass', catch: 'he makes a notable catch', play: 'he makes a notable play', threwInt: 'he throws an interception', pen: 'a penalty is called on him', flag: 'he pulls a flag' };
 const ORDER = Object.keys(PAYOUTS);
 // Box-score plays that pay the player named on them (TDs and INTs are handled on their own).
 const PLAY_KEY = { PBU: 'pbu', CATCH: 'catch', PLAY: 'play', PEN: 'pen', FLAG: 'flag' };
 const MAX_PAY = 10000000;
 
-const isFinal = (g) => g.status === 'final' && g.homeScore != null && g.awayScore != null;
+const isFinal = require('./settle').settled; // payouts wait for the score lock (settle.js)
 const low = (s) => String(s || '').trim().toLowerCase();
 const other = (g, id) => (g.home === id ? g.away : g.home);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -76,7 +77,7 @@ function teamFor(g, name, cur, txs, unique) {
     const hits = new Set();
     for (const e of g.events || []) {
       if (!sides.includes(e.team)) continue;
-      if (low(e.player) === name) hits.add(e.team);
+      if (low(e.player) === name || (e.type === 'TD' && (low(e.twoBy) === name || low(e.twoPasser) === name))) hits.add(e.team);
       // The "thrown by" player is on the same team for a TD or catch, the other team for an INT, breakup or sack.
       if (low(e.passer) === name) hits.add(e.type === 'TD' || e.type === 'CATCH' ? e.team : other(g, e.team));
     }
@@ -128,7 +129,7 @@ function playerGames(db, link) {
     n.win = result === 'W' ? 1 : 0;
     (g.events || []).forEach((e, i) => {
       const mine = e.team === team, by = low(e.player) === name, threw = low(e.passer) === name;
-      if (e.type === 'TD') { if (mine && by) n.tdScored++; if (mine && threw) n.tdPass++; }
+      if (e.type === 'TD') { if (mine && by) n.tdScored++; if (mine && threw) n.tdPass++; if (mine && e.two === 'good' && low(e.twoBy) === name) n.two++; }
       else if (e.type === 'INT') { if (mine && by) n.int++; if (e.team === opp && threw) n.threwInt++; }
       else if (PLAY_KEY[e.type] && mine && by) { const k = PLAY_KEY[e.type]; n[k]++; if ((k === 'catch' || k === 'play') && pay[k] > 0) amt[k] = (amt[k] || 0) + aiPlay(g, i, pay[k]); }
     });

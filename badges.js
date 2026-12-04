@@ -3,7 +3,7 @@
 const pk = require('./pickem');
 const cards = require('./cards');
 
-const isFinal = (g) => g.status === 'final' && g.homeScore != null && g.awayScore != null;
+const isFinal = require('./settle').settled; // payouts wait for the score lock (settle.js)
 
 const PLAYER_BADGES = [
   ['hat', '🎩', 'Hat Trick', '3+ touchdowns in one game'],
