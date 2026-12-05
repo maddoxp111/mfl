@@ -21,7 +21,7 @@ const POS = [['QB', 'Quarterback'], ['RB', 'Running back'], ['WR', 'Wide receive
 
 module.exports = function (app, h) {
   const { load, save, esc, icon, layout, pageHead, currentUser, logo, avatar, today, TZ, requireAdmin, shortDate, time12, gameForm, readGame,
-    statusBadge, gameLabel, slug, playsLeft, grantedPlays, intIn, tagName, playerUrl, shrinkLogos, LOGO_UPLOAD_SCRIPT, listDocs } = h;
+    statusBadge, gameLabel, slug, playsLeft, grantedPlays, intIn, tagName, playerUrl, shrinkLogos, LOGO_UPLOAD_SCRIPT, listDocs, pk } = h;
   const arr = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
   const lc = TR.lc;
   const nowIso = () => new Date().toISOString();
@@ -35,7 +35,7 @@ module.exports = function (app, h) {
   const liveById = (db, id) => L.liveTeams(db).find((t) => t.id === id) || null;
 
   // ---------- page shell ----------
-  const TABS = [['/team', 'Overview'], ['/team/score', 'Score games'], ['/team/trades', 'Trades'], ['/team/manage', 'Manage team'], ['/team/depth', 'Depth chart'], ['/team/schedule', 'Schedule']];
+  const TABS = [['/team', 'Overview'], ['/team/today', "Who's playing"], ['/team/score', 'Score games'], ['/team/trades', 'Trades'], ['/team/manage', 'Manage team'], ['/team/depth', 'Depth chart'], ['/team/schedule', 'Schedule'], ['/team/help', 'How it works']];
   const MSGS = { saved: 'Saved ✓', sent: 'Trade offer sent ✓', accepted: 'Accepted ✓', done: 'Trade done. The players and plays have moved ✓', rejected: 'Offer rejected.', cancelled: 'Offer cancelled.', countered: 'Counter-offer sent ✓', disputed: 'Flagged. The commissioner will look at it.', rep: 'Your new rep is set ✓', signed: 'Player signed ✓', released: 'Player released ✓' };
   const toast = (req) => (MSGS[req.query.msg] ? `<div class="toast">${esc(MSGS[req.query.msg])}</div>` : '') + (req.query.err ? `<div class="toast bad">${esc(String(req.query.err).slice(0, 300))}</div>` : '');
   function page(req, c, title, sub, body, tab) {
@@ -151,6 +151,59 @@ module.exports = function (app, h) {
     await save();
     res.redirect(`/team/score/${g.id}?msg=disputed`);
   }));
+
+  // ---------- who's playing: the captain or rep marks who can't play, before picks lock ----------
+  const ableOf = (g, t) => t.roster.filter((p) => !(g.out || []).includes(t.id + '|' + p.id) && !p.ir);
+  app.get('/team/today', safe((req, res) => {
+    const c = ctx(req, res); if (!c) return;
+    const { db, team: t } = c, td = today();
+    const g = db.games.filter((x) => x.era === 'four-team' && (x.home === t.id || x.away === t.id) && x.status === 'scheduled' && x.date && x.date >= td).sort((a, b) => a.date.localeCompare(b.date) || String(a.time).localeCompare(String(b.time)))[0];
+    if (!g) return res.send(page(req, c, "Who's playing", 'Mark who can\'t play before each game.', '<div class="card"><p class="muted">No game coming up.</p></div>', '/team/today'));
+    const o = db.teams[g.home === t.id ? g.away : g.home], lock = pk.lockAt(g, TZ), open = !lock || Date.now() < lock;
+    const able = ableOf(g, t), oAble = ableOf(g, o), oOut = o.roster.filter((p) => (g.out || []).includes(o.id + '|' + p.id));
+    const warn = (tm, n) => (n < MIN_ROSTER ? `<div class="toast bad">${esc(tm.name)} ${tm.id === t.id ? 'have' : 'has'} only ${n} player${n === 1 ? '' : 's'} able to play. A team needs at least ${MIN_ROSTER} to play a game: tell the commissioner.</div>` : '');
+    res.send(page(req, c, "Who's playing", `${esc(shortDate(g.date))} · ${esc(time12(g.time))} · ${g.home === t.id ? 'vs' : 'at'} ${esc(o.name)} · ${esc(L.fieldName(g))}`, `
+      ${warn(t, able.length)}${warn(o, oAble.length)}
+      <form method="post" action="/team/today" class="card form"><input type="hidden" name="game" value="${esc(g.id)}">
+        <div class="card-h"><h2>${logo(t, 26)} ${esc(t.name)}</h2><span class="muted sm">${able.length} of ${t.roster.length} playing</span></div>
+        <p class="muted sm">${open ? `Tick anyone who <b>can't play</b> this game. Picks on a player who is out are cancelled and refunded, and he can't be picked.${lock ? ` You can change this until picks lock at ${esc(clock(new Date(lock).toISOString()))}.` : ''}` : 'Picks have locked for this game, so this list is closed. If someone else can\'t play, mark him as "did not play" when you score the game.'}</p>
+        <div class="avail">${t.roster.map((p) => { const out = (g.out || []).includes(t.id + '|' + p.id); return `<label class="avail-p ${out ? 'out' : ''}"><input type="checkbox" name="out" value="${esc(p.id)}" ${out ? 'checked' : ''} ${open ? '' : 'disabled'} onchange="this.parentNode.classList.toggle('out',this.checked)">${avatar(t, p, 40)}<span><b>${esc(p.name)}</b><small>${esc(tagName(p.tag) || '')}${p.ir ? ' · injured reserve' : ''}</small></span><em></em></label>`; }).join('')}</div>
+        ${open ? '<div class="actions"><button class="btn">Save who\'s playing</button></div>' : ''}</form>
+      <div class="card"><div class="card-h"><h2>${logo(o, 26)} ${esc(o.name)}</h2><span class="muted sm">${oAble.length} of ${o.roster.length} playing</span></div>
+        <p class="${oOut.length ? '' : 'muted'}">${oOut.length ? `Out: <b>${esc(oOut.map((p) => p.name).join(', '))}</b>` : 'Nobody marked out yet.'}</p></div>`, '/team/today'));
+  }));
+  app.post('/team/today', safe(async (req, res) => {
+    const c = ctx(req, res); if (!c) return;
+    const { db, team: t } = c;
+    const g = myGame(db, c, String(req.body.game || ''));
+    if (!g || g.era !== 'four-team' || g.status !== 'scheduled') return back(res, '/team/today', 'err', 'That game can\'t be changed.');
+    const lock = pk.lockAt(g, TZ);
+    if (lock && Date.now() >= lock) return back(res, '/team/today', 'err', 'Picks have locked for this game. Mark him as "did not play" when you score it.');
+    const ok = new Set(t.roster.map((p) => p.id)), mine = [...new Set(arr(req.body.out).map(String))].filter((id) => ok.has(id)).map((id) => t.id + '|' + id);
+    g.out = [...(g.out || []).filter((k) => !k.startsWith(t.id + '|')), ...mine]; // only this team's side changes
+    g.outLog = [...(g.outLog || []), { by: c.name, team: t.id, at: nowIso(), out: mine.map((k) => k.split('|')[1]) }].slice(-20);
+    await save();
+    back(res, '/team/today', 'msg', 'saved');
+  }));
+
+  // ---------- how the team panel works ----------
+  app.get('/team/help', (req, res) => {
+    const step = (n, hd, body) => `<div class="how-step"><b>${n}</b><div><h3>${hd}</h3><p>${body}</p></div></div>`;
+    res.send(layout(req, 'Captains and reps: how it works', pageHead('Team panel', 'How to run your team', 'For the captain and the rep of each team.') + `<div class="wrap">
+      <div class="card"><div class="card-h"><h2>Game day</h2></div>
+        ${step(1, 'Before the game: who\'s playing', 'Open <b>My team</b>, then <b>Who\'s playing</b>, and tick anyone who can\'t play. Do it before picks lock (a few minutes before kickoff) so picks on him are refunded. A team needs at least 3 players to play.')}
+        ${step(2, 'After the game: score it', 'Open <b>Score games</b> and tap your game. Enter both scores, set it to Final, and add the plays: who scored each touchdown, who threw it, interceptions and the rest. The captain or rep of <b>either</b> team can do it.')}
+        ${step(3, 'Touchdowns and going for two', 'A touchdown is 7 points on its own. If the team went for two, mark it on that touchdown: good makes it 8, no good makes it 6.')}
+        ${step(4, 'You have one hour to fix mistakes', 'The first save starts a one-hour window. Until it ends, the captain and rep of both teams can edit the score and the plays. After that only the commissioner can change it. Picks and coins on the game are paid when the hour ends.')}
+        ${step(5, 'If the other team scored it wrong', 'Open the game and tap <b>Flag as disputed</b>, and say what is wrong. The commissioner looks at it.')}
+      </div>
+      <div class="card"><div class="card-h"><h2>The rest of the panel</h2></div>
+        ${step('·', 'Trades', 'Captains and reps can propose a trade with any team (even 3 or 4 teams at once) and chat on the offer. A captain of every team in the deal has to accept. Rosters stay between 3 and 6 players. <a href="/trade-rules">Trade rules</a>')}
+        ${step('·', 'Depth chart', 'The captain or the rep sets who starts where. It shows on your team page.')}
+        ${step('·', 'Manage team', 'The captain can change the team name, logo and colors, sign and release players, name the rep and post an announcement.')}
+      </div>
+      <div class="btn-row"><a class="btn" href="/team">Open my team ${icon('arrow')}</a></div></div>`, { ticker: false }));
+  });
 
   // ---------- trades ----------
   const TRADE_STATUS = { open: 'Open', accepted: 'Done', rejected: 'Rejected', cancelled: 'Cancelled', countered: 'Countered', reversed: 'Reversed' };

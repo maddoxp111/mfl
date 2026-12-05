@@ -80,6 +80,7 @@ module.exports = function mount(app, h) {
         <p class="muted sm">Day 1 is #1 v #4 and #2 v #3. Day 2: the winners meet, and the two losers play (that loser is out). Day 3: the losers final, then the Super Bowl. A team has to lose twice to be out.</p></div>
       <div class="sec-h"><h2>${proj ? 'Projected bracket' : 'The bracket'}</h2></div>
       ${bracketHtml(db, bv)}
+      <div id="odds">${h.extras ? h.extras.oddsCard(db) : ''}</div>
       <p class="muted sm">Bowl days are regular games: ${(db.bowls || []).filter((b) => !b.playoff).map((b) => `<a href="/playoffs/${esc(b.slug)}">${esc(b.name)}</a>`).join(' · ')}</p>
     </div>`));
   });
@@ -139,7 +140,7 @@ module.exports = function mount(app, h) {
     for (let i = 0; i < teams.length; i++) for (let j = i + 1; j < teams.length; j++) pairs.push([teams[i], teams[j], series(teams[i], teams[j])]);
     res.send(layout(req, 'Head-to-Head', pageHead('4-team league', 'Head-to-Head', 'How every team has done against every other team.') + `<div class="wrap">
       <div class="card"><div class="card-h"><h2>Matrix</h2></div><div class="scroll"><table class="tbl h2h-matrix"><thead><tr><th class="l">Row team v</th>${teams.map((t) => `<th>${logo(t, 26)}<br>${esc(t.abbr)}</th>`).join('')}</tr></thead><tbody>
-      ${teams.map((a) => `<tr><td class="l">${tl(a)}</td>${teams.map((b) => { if (a.id === b.id) return '<td class="muted">–</td>'; const s = series(a, b); return `<td>${s.w}-${s.l}${s.t ? '-' + s.t : ''}</td>`; }).join('')}</tr>`).join('')}
+      ${teams.map((a) => `<tr><td class="l">${tl(a)}</td>${teams.map((b) => { if (a.id === b.id) return '<td class="muted">–</td>'; const s = series(a, b); return `<td><a href="/h2h/${esc(a.id)}/${esc(b.id)}">${s.w}-${s.l}${s.t ? '-' + s.t : ''}</a></td>`; }).join('')}</tr>`).join('')}
       </tbody></table></div><p class="muted sm">Wins-losses of the row team against the column team. Regular season, bowl days and Playoffs.</p></div>
       <div class="rec-grid">
         <div class="card"><small>Biggest win</small><b>${gline(games.length ? by((x, y) => margin(y) - margin(x)) : null)}</b></div>
@@ -148,7 +149,7 @@ module.exports = function mount(app, h) {
         <div class="card"><small>Games played</small><b>${games.length}</b></div>
       </div>
       <div class="card"><div class="card-h"><h2>Series</h2></div><div class="scroll"><table class="tbl"><thead><tr><th class="l">Matchup</th><th>Series</th><th>Games</th></tr></thead><tbody>
-        ${pairs.map(([a, b, s]) => `<tr><td class="l">${tl(a)} v ${tl(b)}</td><td>${s.w}-${s.l}${s.t ? '-' + s.t : ''}</td><td class="l">${s.gs.length ? s.gs.slice(-6).reverse().map((g) => `<a href="/games/${esc(g.id)}">${esc(shortDate(g.date))}</a>`).join(', ') : '<span class="muted">Not played yet</span>'}</td></tr>`).join('')}
+        ${pairs.map(([a, b, s]) => `<tr><td class="l">${tl(a)} v ${tl(b)}</td><td><a href="/h2h/${esc(a.id)}/${esc(b.id)}">${s.w}-${s.l}${s.t ? '-' + s.t : ''}</a></td><td class="l">${s.gs.length ? s.gs.slice(-6).reverse().map((g) => `<a href="/games/${esc(g.id)}">${esc(shortDate(g.date))}</a>`).join(', ') : '<span class="muted">Not played yet</span>'}</td></tr>`).join('')}
       </tbody></table></div></div>
       <div class="card"><div class="card-h"><h2>Every result</h2></div>${games.length ? `<div class="scroll"><table class="tbl"><thead><tr><th class="l">Date</th><th class="l">Game</th><th class="l">Home</th><th class="l">Away</th><th class="l">Winner</th></tr></thead><tbody>
         ${[...games].reverse().map((g) => { const w = L.winnerOf(g), lbl = h.gameLabel(db, g); return `<tr><td class="l"><a href="/games/${esc(g.id)}">${esc(shortDate(g.date))}</a></td><td class="l">${lbl ? `<span class="tag ${esc(g.type)}">${esc(lbl)}</span>` : 'Regular season'}</td><td class="l">${esc(db.teams[g.home].abbr)} <b>${g.homeScore}</b></td><td class="l">${esc(db.teams[g.away].abbr)} <b>${g.awayScore}</b></td><td class="l">${w ? esc(db.teams[w].name) : 'Tie'}</td></tr>`; }).join('')}

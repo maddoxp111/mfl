@@ -1169,6 +1169,17 @@ const UPDATES = [
       'Team pages and game previews now count each player\'s Pineapples/KTCS stats (one season, combined), and previews no longer show an old Pineapples/KTCS game as the last meeting.',
       'Pick\'em star cards are easier to read: one pick per row.',
     ],
+  },  {
+    n: 109,
+    date: '2026-12-05',
+    title: 'Playoff odds, the MVP race, head-to-head pages and weekly awards',
+    items: [
+      'Playoff odds: each team\'s chance at the #1 seed, the Super Bowl and the title, on Home and the Playoffs page. The rest of the season is played out 4,000 times; the odds move after every game.',
+      'The MVP race (under Leaders): 6 points per touchdown, 4 per TD pass, 5 per interception, 3 per game MVP, 1 per team win, minus 3 per interception thrown.',
+      'A head-to-head page for every matchup: the series, the scores, every game and the next meeting. Tap any record in the Head-to-head matrix, or the link in a game preview.',
+      'Weekly awards: a Player of the Week and a Team of the Week for every week of the season, with the newest on Home. For bragging rights only: they don\'t pay coins.',
+      'Captains and reps: a new Who\'s playing tab in My team. Before picks lock, tick anyone who can\'t play so picks on him are refunded. There is also a How it works page that walks through game day, scoring and trades.',
+    ],
   },
 ];
 

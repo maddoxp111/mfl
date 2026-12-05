@@ -13,6 +13,7 @@ const updates = require('./updates');
 const PP = require('./playerpay');
 const L = require('./league');
 let LP = null; // leaguepages.js, mounted below
+let EX = null; // extras.js, mounted below
 const TR = require('./teamroles');
 const lc = TR.lc;
 const EMO = require('./emotes');
@@ -528,8 +529,8 @@ const SITE_DESC = 'Metcalf Football League (MFL): a student-made fan site for a 
 function moreGroups(db, user, admin) {
   const four = L.isFour(db);
   return [
-    { h: 'League', items: [['/scores', 'Scores', 'scores'], ['/schedule', 'Schedule', 'cal'], [four ? '/standings' : '/stats/team', 'Standings', 'list'], ...(four ? [['/playoffs', 'Playoff picture', 'trophy']] : []), ['/teams', 'Teams', 'users'], ['/transactions', 'Transactions', 'swap'], ['/history', 'Head-to-Head', 'swap'], ...(four ? [['/archive', 'Archive (2-team era)', 'clock']] : [])] },
-    { h: 'Stats and news', items: [['/stats/players', 'Player leaders', 'star'], ['/stats/team', 'Team stats', 'chart'], ['/stats/rankings', 'Power rankings', 'fire'], ['/records', 'Records book', 'trophy'], ['/midweek', 'Midweek recap', 'cal'], ['/analyst', 'Ask the analyst', 'info']] },
+    { h: 'League', items: [['/scores', 'Scores', 'scores'], ['/schedule', 'Schedule', 'cal'], [four ? '/standings' : '/stats/team', 'Standings', 'list'], ...(four ? [['/playoffs', 'Playoff picture', 'trophy']] : []), ['/teams', 'Teams', 'users'], ['/transactions', 'Transactions', 'swap'], ['/history', 'Head-to-Head', 'swap'], ...(four ? [['/playoffs#odds', 'Playoff odds', 'chart']] : []), ...(four ? [['/archive', 'Archive (2-team era)', 'clock']] : [])] },
+    { h: 'Stats and news', items: [['/stats/players', 'Player leaders', 'star'], ...(four ? [['/stats/mvp', 'MVP race', 'trophy'], ['/awards', 'Weekly awards', 'star']] : []), ['/stats/team', 'Team stats', 'chart'], ['/stats/rankings', 'Power rankings', 'fire'], ['/records', 'Records book', 'trophy'], ['/midweek', 'Midweek recap', 'cal'], ['/analyst', 'Ask the analyst', 'info']] },
     { h: 'Play', items: [['/pickem', "Pick'em", 'pick'], ['/pickem/survivor', 'Survivor', 'fire'], ['/pickem/cards', 'MFL Cards', 'card'], ['/cards', 'Player cards', 'star'], ['/arcade', 'Arcade', 'arc'], ['/career', 'Career', 'trophy'], ['/coins', 'Earn coins', 'coin']] },
     { h: 'The site', items: [['/trade-rules', 'Trade rules', 'swap'], ['/calendar.ics', 'Add to calendar', 'cal'], ['/updates', 'Patch notes', 'list'], ['/about', 'About', 'info'], ...(admin ? [['/admin', 'Admin', 'lock']] : [])] },
   ];
@@ -542,18 +543,18 @@ function layout(req, title, body, opts = {}) {
   const cur = req.path;
   const four = L.isFour(db);
   const cardsPg = CARD_PAGES.test(cur) || cur === '/cards' || cur.startsWith('/cards/') || /^\/players\/[^/]+\/[^/]+\/card/.test(cur);
-  const leaguePg = /^\/(scores|schedule|games|standings|playoffs|teams|players|stats|transactions|history|records|archive|midweek)(\/|$)/.test(cur) && !cardsPg;
+  const leaguePg = /^\/(scores|schedule|games|standings|playoffs|teams|players|stats|transactions|history|h2h|awards|records|archive|midweek)(\/|$)/.test(cur) && !cardsPg;
   // which top-bar link is lit
   const sec = cur === '/' ? 'home' : cardsPg ? 'cards' : /^\/(scores|schedule|games)(\/|$)/.test(cur) ? 'scores' : /^\/(standings|playoffs|history|archive)(\/|$)/.test(cur) || (cur === '/stats/team' && four) ? 'standings'
-    : /^\/(teams|players)(\/|$)/.test(cur) ? 'teams' : /^\/pickem(\/|$)/.test(cur) ? 'pickem' : /^\/(arcade|career|dunk|versus)(\/|$)/.test(cur) ? 'arcade' : /^\/(more|coins|updates|about|trade-rules|stats|records|transactions|midweek|analyst)(\/|$)/.test(cur) ? 'more' : '';
+    : /^\/(teams|players)(\/|$)/.test(cur) ? 'teams' : /^\/pickem(\/|$)/.test(cur) ? 'pickem' : /^\/(arcade|career|dunk|versus)(\/|$)/.test(cur) ? 'arcade' : /^\/(more|coins|updates|about|trade-rules|stats|awards|h2h|records|transactions|midweek|analyst)(\/|$)/.test(cur) ? 'more' : '';
   const tab = sec === 'standings' || sec === 'teams' ? 'scores' : sec === 'cards' ? 'more' : sec || 'more';
   const st = user ? TR.staffOf(db, user) : null;
   const offersN = st ? TR.offersWaiting(db, user) : 0;
   const NAV_P = { home: 1, arcade: 2, cards: 3, teams: 4, standings: 5, scores: 6, pickem: 7 }; // which links drop out first when the bar is too narrow
   const lk = (href, key, html) => `<a href="${href}" data-p="${NAV_P[key] || 9}" class="${sec === key ? 'on' : ''}${key === 'cards' ? ' nav-cards' : ''}">${html}</a>`;
   const groups = moreGroups(db, user, admin);
-  const subnav = leaguePg && opts.ticker !== false ? [['/scores', 'Scores', 'scores'], ['/schedule', 'Schedule', 'schedule'], ...(four ? [['/standings', 'Standings', 'standings'], ['/playoffs', 'Playoffs', 'playoffs']] : []), ['/teams', 'Teams', 'teams'], ['/stats/players', 'Leaders', 'stats/players'], ['/stats/team', 'Team stats', 'stats/team'], ['/transactions', 'Transactions', 'transactions']] : null;
-  const subOn = (k) => (cur === '/' + k || cur.startsWith('/' + k + '/') || (k === 'scores' && /^\/games\//.test(cur)) || (k === 'teams' && /^\/players\//.test(cur)));
+  const subnav = leaguePg && opts.ticker !== false ? [['/scores', 'Scores', 'scores'], ['/schedule', 'Schedule', 'schedule'], ...(four ? [['/standings', 'Standings', 'standings'], ['/playoffs', 'Playoffs', 'playoffs']] : []), ['/teams', 'Teams', 'teams'], ['/stats/players', 'Leaders', 'stats/players'], ...(four ? [['/stats/mvp', 'MVP race', 'stats/mvp'], ['/awards', 'Awards', 'awards'], ['/history', 'Head-to-head', 'history']] : []), ['/stats/team', 'Team stats', 'stats/team'], ['/transactions', 'Transactions', 'transactions']] : null;
+  const subOn = (k) => (cur === '/' + k || cur.startsWith('/' + k + '/') || (k === 'scores' && /^\/games\//.test(cur)) || (k === 'teams' && /^\/players\//.test(cur)) || (k === 'history' && /^\/h2h\//.test(cur)));
   const tabs = [['/', 'home', 'Home', 'home'], ['/scores', 'scores', 'Scores', 'scores'], ['/pickem', 'pickem', "Pick'em", 'pick'], ['/arcade', 'arcade', 'Arcade', 'arc'], ['/more', 'more', 'More', 'more']];
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} · MFL</title>
@@ -777,7 +778,7 @@ app.get('/', async (req, res, next) => {
     const R = ratings(db).filter((x) => !x.t.archived);
     const top = (k) => R.filter((x) => x[k] > 0).sort((a, b) => b[k] - a[k] || b.r - a.r)[0];
     const leaders = [['td', 'Touchdowns'], ['pass', 'TD passes'], ['int', 'Interceptions'], ['mvp', 'Game MVPs']].map(([k, n]) => [n, top(k), k]).filter(([, x]) => x);
-    const lead4 = leaders.length ? `<div class="card"><div class="card-h"><h2>${icon('star')} Leaders</h2><a href="/stats/players">All stats ${icon('arrow')}</a></div><div class="h2-leaders">
+    const lead4 = leaders.length ? `<div class="card"><div class="card-h"><h2>${icon('star')} Leaders</h2><a href="/stats/mvp">MVP race ${icon('arrow')}</a></div><div class="h2-leaders">
       ${leaders.map(([n, x, k]) => `<a class="h2-ld" href="${playerUrl(x.t, x.p)}" style="--a:${esc(x.t.color)}">${avatar(x.t, x.p, 46)}<span><small>${esc(n)}</small><b>${esc(x.p.name)}</b><em>${esc(x.t.name)}</em></span><strong>${x[k]}</strong></a>`).join('')}</div></div>` : '';
 
     // the next few game days
@@ -807,8 +808,8 @@ app.get('/', async (req, res, next) => {
     return res.send(layout(req, 'Metcalf Football League', `<div class="wrap home h2">
       ${hero}${you}
       <div class="h2-grid">
-        <div class="col">${stand}${soon}${news}</div>
-        <div class="col">${lead4}${lb}</div>
+        <div class="col">${stand}${EX.oddsCard(db, { link: true, note: false })}${soon}${news}</div>
+        <div class="col">${lead4}${EX.awardsHome(db)}${lb}</div>
       </div>
       <h2 class="h2-sec">Play</h2>${play}
     </div>${cdScript}`));
@@ -1007,6 +1008,7 @@ function preview(db, g) {
     ${line('TD leader', ldr(a), ldr(b))}
     <p class="pv-note">${last ? `Last meeting: <a href="/games/${last.id}">${esc(db.teams[winner(last) || last.home].name)} ${winner(last) ? 'won' : 'tied'} ${Math.max(last.homeScore, last.awayScore)}–${Math.min(last.homeScore, last.awayScore)}</a> on ${esc(shortDate(last.date))}.` : 'First meeting of the season.'}
       ${m ? ` Pick'em gives ${esc(theT(a.name))} a ${wp(a)}% chance to win and ${esc(theT(b.name))} ${wp(b)}%${wp(a) + wp(b) < 100 ? ` (a tie is ${100 - wp(a) - wp(b)}%)` : ''}. To beat the margin pick, ${esc(theT(db.teams[m.fav].name))} need to win by ${Math.ceil(m.line)} or more.` : ''}</p>
+    ${g.era === 'four-team' && !a.archived && !b.archived ? `<p class="pv-note"><a href="/h2h/${esc(a.id)}/${esc(b.id)}">${esc(a.abbr)} vs ${esc(b.abbr)}: full head-to-head ${icon('arrow')}</a></p>` : ''}
     ${open ? `<a class="btn" href="/pickem">${icon('coin')} Make your picks: ${m.list.length} picks</a>` : ''}
   </div>`;
 }
@@ -3152,7 +3154,7 @@ app.get('/pickem/ticket/:name/:id', async (req, res, next) => {
 });
 
 // ---------- admin ----------
-const adminNav = (cur) => `<div class="seg admin-seg">${[['/admin', 'Games'], ['/admin/game/new', '+ New game'], ['/admin/players', 'Players'], ['/admin/teams', 'Teams'], ['/admin/gta', 'GTA logo'], ['/admin/transactions', 'Transactions'], ['/admin/pickem', "Pick'em"], ['/admin/arcade', 'Arcade'], ['/admin/looks', 'Looks &amp; builds'], ['/admin/moves', 'Moves'], ['/admin/ratings', 'Ratings'], ['/admin/basketball', 'Basketball'], ['/admin/tendencies', 'Tendencies'], ['/admin/bowls', 'Bowls'], ['/admin/ai', 'AI'], ['/admin/roles', 'Captains & reps'], ['/admin/league', 'League &amp; schedule'], ['/admin/four', '4-team switch'], ['/admin/security', 'PIN'], ['/admin/logout', 'Log out']].map(([h, n]) => `<a class="${cur === h ? 'on' : ''}" href="${h}">${n}</a>`).join('')}</div>`;
+const adminNav = (cur) => `<div class="seg admin-seg">${[['/admin', 'Games'], ['/admin/game/new', '+ New game'], ['/admin/players', 'Players'], ['/admin/teams', 'Teams'], ['/admin/gta', 'GTA logo'], ['/admin/transactions', 'Transactions'], ['/admin/pickem', "Pick'em"], ['/admin/arcade', 'Arcade'], ['/admin/looks', 'Looks &amp; builds'], ['/admin/moves', 'Moves'], ['/admin/ratings', 'Ratings'], ['/admin/basketball', 'Basketball'], ['/admin/tendencies', 'Tendencies'], ['/admin/bowls', 'Bowls'], ['/admin/ai', 'AI'], ['/admin/roles', 'Captains & reps'], ['/admin/league', 'League &amp; schedule'], ['/admin/security', 'PIN'], ['/admin/logout', 'Log out']].map(([h, n]) => `<a class="${cur === h ? 'on' : ''}" href="${h}">${n}</a>`).join('')}</div>`;
 const savedMsg = (req) => (req.query.saved ? '<div class="toast">Saved ✓</div>' : '');
 
 app.get('/admin/login', (req, res) => {
@@ -4453,7 +4455,8 @@ function ratingOf(db, t, p) {
   require('./cardbook')(app, funH); }
 
 // The 4-team league pages (standings, Playoff picture, Archive, admin schedule tools); the old 2-team pages above step aside.
-LP = require('./leaguepages')(app, { esc, icon, logo, layout, pageHead, gameCard, record, teamFull, shortDate, longDate, time12, load, save, today, requireAdmin, adminNav, TZ, pk, teamStats, gameLabel });
+EX = require('./extras')(app, { esc, icon, logo, layout, pageHead, load, today, shortDate, avatar, playerUrl, ratings, gameMvp, isFinal, winner, gameCard, gameLabel });
+LP = require('./leaguepages')(app, { extras: EX,  esc, icon, logo, layout, pageHead, gameCard, record, teamFull, shortDate, longDate, time12, load, save, today, requireAdmin, adminNav, TZ, pk, teamStats, gameLabel });
 
 tts.register(app, { currentUser, requireAdmin, load }); // before /arcade/:game
 arcadeApi = require('./arcade')(app, { assetUrl, esc, icon, layout, pk, TZ, load, getDoc, putDoc, listDocs, userKey, currentUser, loadAccount, accountOf, survivorNow, ratingOf, coins, shortDate, requireAdmin, adminNav, pageHead, save, sign });
@@ -4465,7 +4468,7 @@ try { require('./dunkpage')(app, { esc, icon, coins, layout, load, refresh, getD
 Object.assign(earnH, { esc, icon, layout, pageHead, load, currentUser, loadAccount, ACHIEVEMENT_COINS, dailyInfo, addDays, today, packPrices, arcade: () => arcadeApi, TZ, getDoc });
 require('./earn')(app, earnH);
 // The team panel for captains and reps: scoring, trades, team management (/team, /trade-rules).
-require('./teampanel')(app, { load, save, esc, icon, layout, pageHead, currentUser, logo, avatar, today, TZ, requireAdmin, shortDate, time12, gameForm, readGame, statusBadge, gameLabel, slug, playsLeft, grantedPlays, intIn, tagName, playerUrl, shrinkLogos, LOGO_UPLOAD_SCRIPT, listDocs });
+require('./teampanel')(app, { load, save, esc, icon, layout, pageHead, currentUser, logo, avatar, today, TZ, requireAdmin, shortDate, time12, gameForm, readGame, statusBadge, gameLabel, slug, playsLeft, grantedPlays, intIn, tagName, playerUrl, shrinkLogos, LOGO_UPLOAD_SCRIPT, listDocs, pk });
 
 app.use((req, res) => res.status(404).send(layout(req, 'Not Found', pageHead('404', 'Page not found', '<a href="/">Back home →</a>'))));
 // A server error shows a normal page (plain text made phones save it as a file), with no error details in it.

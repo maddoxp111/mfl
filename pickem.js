@@ -503,6 +503,7 @@ function hashPin(pin, salt = crypto.randomBytes(16).toString('hex')) {
   return { salt, hash: crypto.scryptSync(String(pin), salt, 32).toString('hex') };
 }
 function checkPin(user, pin) {
+  if (!user || !user.salt || !user.hash) return false; // an account with no password can't be signed in to
   const { hash } = hashPin(pin, user.salt);
   return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(user.hash, 'hex'));
 }
