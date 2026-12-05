@@ -1157,6 +1157,19 @@ const UPDATES = [
       'Pick\'em, Survivor, MFL Cards, Lineup and the Arcade all work with the new teams. Your coins didn\'t change, except that picks on the old schedule\'s games from Dec 7 on were refunded.',
     ],
   },
+  {
+    n: 108,
+    date: '2026-12-05',
+    title: 'A better Home page, and fixes',
+    items: [
+      'New Home page: the next game day up top with each team\'s chance to win and a Pick this game button, then your coins, rank and open picks, the standings with games back and streaks, the league leaders, the next few game days, the Pick\'em top 5 and the latest news.',
+      'Captains and reps: Home now tells you when your team has a game to score or a trade offer waiting.',
+      'Team reps can now set the depth chart too.',
+      'Fixed the top bar overlapping your coins on iPads and Chromebooks, cut-off records on the Teams page, and stray dots next to records.',
+      'Team pages and game previews now count each player\'s Pineapples/KTCS stats (one season, combined), and previews no longer show an old Pineapples/KTCS game as the last meeting.',
+      'Pick\'em star cards are easier to read: one pick per row.',
+    ],
+  },
 ];
 
 const latest = () => UPDATES.reduce((a, u) => (!a || u.n > a.n ? u : a), null);

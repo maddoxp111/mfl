@@ -219,6 +219,7 @@ function addDays(ds, n) { const d = new Date(ds + 'T12:00:00Z'); d.setUTCDate(d.
 
 const bowlName = (db, slug) => db.bowls.find((b) => b.slug === slug)?.name || '';
 const teamFull = (t) => `${t.city} ${t.name}`.trim();
+const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 const initials = (n) => n.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 function readableOn(hex) {
   const n = parseInt((hex || '#000000').slice(1), 16);
@@ -380,6 +381,17 @@ function playerLeaders(db) {
       else if (e.type === 'INT') bump(e.team, e.player, 'int');
     }
   }
+  // 4-team league: a player's Pineapples/KTCS numbers count for the team he is on now (one season, combined stats)
+  if (L.isFour(db)) {
+    const now = new Map(L.liveTeams(db).flatMap((t) => t.roster.map((p) => [p.name.toLowerCase(), t.id])));
+    for (const [key, x] of Object.entries(map)) {
+      const to = db.teams[x.team]?.archived && now.get(x.name.toLowerCase());
+      if (!to) continue;
+      delete map[key];
+      const k2 = to + '|' + x.name, y = map[k2] || (map[k2] = { team: to, name: x.name, td: 0, ptd: 0, int: 0 });
+      for (const k of Object.keys(x)) if (typeof x[k] === 'number') y[k] = (y[k] || 0) + x[k];
+    }
+  }
   return Object.values(map);
 }
 
@@ -537,7 +549,8 @@ function layout(req, title, body, opts = {}) {
   const tab = sec === 'standings' || sec === 'teams' ? 'scores' : sec === 'cards' ? 'more' : sec || 'more';
   const st = user ? TR.staffOf(db, user) : null;
   const offersN = st ? TR.offersWaiting(db, user) : 0;
-  const lk = (href, key, html) => `<a href="${href}" class="${sec === key ? 'on' : ''}${key === 'cards' ? ' nav-cards' : ''}">${html}</a>`;
+  const NAV_P = { home: 1, arcade: 2, cards: 3, teams: 4, standings: 5, scores: 6, pickem: 7 }; // which links drop out first when the bar is too narrow
+  const lk = (href, key, html) => `<a href="${href}" data-p="${NAV_P[key] || 9}" class="${sec === key ? 'on' : ''}${key === 'cards' ? ' nav-cards' : ''}">${html}</a>`;
   const groups = moreGroups(db, user, admin);
   const subnav = leaguePg && opts.ticker !== false ? [['/scores', 'Scores', 'scores'], ['/schedule', 'Schedule', 'schedule'], ...(four ? [['/standings', 'Standings', 'standings'], ['/playoffs', 'Playoffs', 'playoffs']] : []), ['/teams', 'Teams', 'teams'], ['/stats/players', 'Leaders', 'stats/players'], ['/stats/team', 'Team stats', 'stats/team'], ['/transactions', 'Transactions', 'transactions']] : null;
   const subOn = (k) => (cur === '/' + k || cur.startsWith('/' + k + '/') || (k === 'scores' && /^\/games\//.test(cur)) || (k === 'teams' && /^\/players\//.test(cur)));
@@ -566,6 +579,12 @@ ${req.res && req.res.statusCode >= 400 ? '<meta name="robots" content="noindex">
       : `<a class="pill" href="/pickem/login?next=${encodeURIComponent(cur.startsWith('/pickem') ? cur : '/pickem')}">Log in</a><a class="pill solid" href="/pickem/signup">Sign up</a>`}
   </div>
 </div></header>
+<script>
+// The top bar never overlaps: while its links don't fit (narrow screens, bigger text, a long coin count), drop the least-used
+// ones (all of them are in More), never the page you are on.
+(()=>{const n=document.querySelector('.tnav');if(!n)return;const L=[...n.querySelectorAll(':scope>a')].filter((a)=>!a.classList.contains('on')).sort((a,b)=>a.dataset.p-b.dataset.p);
+const fit=()=>{L.forEach((a)=>{a.hidden=false});for(const a of L){if(n.scrollWidth<=n.clientWidth+1)break;a.hidden=true}};fit();addEventListener('resize',fit);if(document.fonts)document.fonts.ready.then(fit);const r=document.querySelector('.top-r');if(r&&window.ResizeObserver)new ResizeObserver(fit).observe(r)})();
+</script>
 ${subnav ? `<nav class="subnav" aria-label="League">${subnav.map(([h, n, k]) => `<a href="${h}" class="${subOn(k) ? 'on' : ''}">${n}</a>`).join('')}</nav>` : ''}
 ${opts.ticker === false ? '' : liveBar(db, cur)}
 <main>${body}</main>
@@ -655,7 +674,7 @@ app.get('/', async (req, res, next) => {
   const mw = (db.midweek || []).at(-1);
   const dated = L.currentGames(db).filter((g) => g.date).sort((a, b) => a.date.localeCompare(b.date) || String(a.time).localeCompare(String(b.time)));
   const teams = L.liveTeams(db);
-  const recs = Object.fromEntries(teams.map((tm) => [tm.id, record(teamStats(db, tm.id)) + ' · ' + tm.city]));
+  const recs = Object.fromEntries(teams.map((tm) => [tm.id, record(teamStats(db, tm.id)) + (tm.city ? ' · ' + tm.city : '')]));
   const upcoming = dated.filter((g) => g.date >= t && g.status !== 'final' && g.status !== 'postponed');
   const todays = dated.filter((g) => g.date === t);
   const heroDate = todays.length ? t : upcoming[0] && upcoming[0].date;
@@ -692,6 +711,107 @@ app.get('/', async (req, res, next) => {
     const bowls = db.bowls.map((b) => ({ b, g: L.currentGames(db).find((g) => g.bowl === b.slug) })).filter(({ g }) => g);
     race = `<div class="card"><div class="card-h"><h2>Road to the Super Bowl</h2></div><ol class="road">
       ${bowls.map(({ b, g }) => { const wn = winner(g); return `<li class="${isFinal(g) ? 'done' : ''}"><a href="/playoffs/${b.slug}"><span class="road-dot"></span><div><b>${esc(b.name)}</b><small>${esc(g.date ? shortDate(g.date) : 'Date TBD')}</small></div>${wn ? `<span class="road-w">${logo(db.teams[wn], 22)} ${esc(db.teams[wn].abbr)}</span>` : ''}</a></li>`; }).join('')}</ol></div>`;
+  }
+
+  // ---------- the 4-team Home: game day first, then you, then the league ----------
+  if (four) {
+    const now = Date.now();
+    const board = await leaderboard(db).catch(() => []);
+    const champW = weeklyWinners(board).at(-1);
+    const winP = (g) => { // each side's chance to win, from the Pick'em moneylines
+      try { const ms = pk.markets(db, g).list.filter((m) => m.group === 'Winner'); const a = ms.find((m) => m.key === 'ml:' + g.home), b = ms.find((m) => m.key === 'ml:' + g.away); if (!a || !b) return null; const s = a.p + b.p; return [a.p / s, b.p / s]; } catch (e) { return null; }
+    };
+    const pickable = new Set(pk.openGames(db, TZ).map((g) => g.id));
+    const matchCard = (g) => {
+      const A = db.teams[g.home], B = db.teams[g.away], wp = g.status === 'scheduled' ? winP(g) : null;
+      return `<div class="h2-m">${gameCard(db, g, { big: true, noDate: true, noBowl: true, rec: recs })}
+        ${wp || pickable.has(g.id) ? `<div class="h2-m-foot">${wp ? `<div class="h2-wp"><span style="color:${esc(A.color)}">${esc(A.abbr)} ${Math.round(wp[0] * 100)}%</span><div class="h2-wp-bar"><i style="width:${(wp[0] * 100).toFixed(1)}%;background:${esc(A.color)}"></i><i style="background:${esc(B.color)}"></i></div><span style="color:${esc(B.color)}">${Math.round(wp[1] * 100)}% ${esc(B.abbr)}</span></div>` : ''}
+          ${pickable.has(g.id) ? `<a class="btn sm h2-pick" href="/pickem?game=${esc(g.id)}">${icon('pick')} Pick this game</a>` : ''}</div>` : ''}</div>`;
+    };
+    const kick = heroGames.filter((g) => g.status === 'scheduled').map(kickoffTs).filter((x) => x > now).sort()[0];
+    const liveN = heroGames.filter((g) => g.status === 'live').length;
+    const status = liveN ? `<span class="h2-chip live"><i></i>${liveN === 1 ? '1 game live' : 'Both games live'}</span>`
+      : kick ? `<span class="h2-chip">${icon('clock')} Kickoff in <b class="h2-cd" data-ts="${kick}">…</b></span>`
+      : allFinal ? `<span class="h2-chip">Final</span>` : '';
+    const dayName = heroDate ? (heroDate === t ? 'Today' : heroDate === addDays(t, 1) ? 'Tomorrow' : `${heroDay.dowl}`) : '';
+    const hero = `<section class="h2-hero">
+      <div class="h2-head"><div><div class="kicker">${heroGames.length ? `${heroDate === t ? 'Game day' : 'Next game day'}${bowlG ? ` · <a href="/playoffs/${esc(bowlG.bowl)}">${esc(bowlName(db, bowlG.bowl))}</a>` : ''}` : 'Metcalf Football League'}</div>
+        <h1>${heroGames.length ? `${esc(dayName)}<span>${esc(heroDay.mon)} ${heroDay.day}</span>` : 'Season complete'}</h1></div>${status}</div>
+      <div class="h2-pair">${heroGames.map(matchCard).join('') || recent.map((g) => gameCard(db, g, { big: true, rec: recs })).join('') || '<div class="card"><p class="muted" style="margin:0">Nothing scheduled.</p></div>'}</div>
+    </section>`;
+
+    // you: coins, rank, picks, and anything waiting on you as a captain or rep
+    let you = '';
+    if (name) {
+      const { acct } = await loadAccount(db, name);
+      const rank = board.findIndex((x) => x.name === name) + 1;
+      const st = TR.staffOf(db, name), offers = st ? TR.offersWaiting(db, name) : 0;
+      const toScore = st ? dated.filter((g) => (g.home === st.team.id || g.away === st.team.id) && g.status !== 'final' && g.status !== 'postponed' && g.date <= t && kickoffTs(g) < now) : [];
+      const todo = [
+        ...(toScore.length ? [`<a class="h2-todo" href="/team/score">${icon('scores')}<span><b>Score your game</b><small>${esc(st.team.name)} played${toScore.length > 1 ? ` · ${toScore.length} games` : ''}</small></span></a>`] : []),
+        ...(offers ? [`<a class="h2-todo" href="/team/trades">${icon('swap')}<span><b>${offers} trade offer${offers === 1 ? '' : 's'}</b><small>waiting for ${st.role === 'captain' ? 'you' : 'your captain'}</small></span></a>`] : []),
+      ];
+      you = acct ? `<section class="h2-you">
+        <a class="h2-stat big" href="/pickem/me"><small>Your coins</small><b>${icon('coin')}${acct.balance.toLocaleString('en-US')}</b></a>
+        <a class="h2-stat" href="/pickem/leaderboard"><small>Rank</small><b>${rank ? ordinal(rank) : '–'}</b><span>of ${board.length}</span></a>
+        <a class="h2-stat" href="/pickem/me"><small>Open picks</small><b>${acct.pending}</b><span>${acct.won}-${acct.lost} record</span></a>
+        <div class="h2-you-go"><a class="btn" href="/pickem">${icon('pick')} Make picks</a><a class="btn ghost" href="/pickem/cards">${icon('card')} Lineup</a></div>
+        ${todo.length ? `<div class="h2-todos">${todo.join('')}</div>` : ''}
+      </section>` : '';
+    } else {
+      you = `<section class="h2-join card"><div><h2>Play along with every game</h2><p class="muted">Free coins to pick winners, scores and touchdowns. Open packs of real MFL players, set a Lineup, and play the Arcade.</p></div><div class="h2-you-go"><a class="btn" href="/pickem/signup">Sign up free</a><a class="btn ghost" href="/pickem/login">Log in</a></div></section>`;
+    }
+
+    // standings with games back and streaks, and the road to the Playoffs
+    const rows = L.standings(db), lead = rows[0];
+    const gb = (r) => { const x = ((lead.w - r.w) + (r.l - lead.l)) / 2; return x <= 0 ? '–' : String(x); };
+    const left = Math.round(rows.reduce((n, r) => n + r.rem, 0) / 2);
+    const pDays = L.PLAYOFF_DAYS && L.PLAYOFF_DAYS[0] ? Math.max(0, Math.round((Date.parse(L.PLAYOFF_DAYS[0] + 'T12:00:00Z') - Date.parse(t + 'T12:00:00Z')) / 864e5)) : null;
+    const stand = `<div class="card h2-stand"><div class="card-h"><h2>${icon('list')} Standings</h2><a href="/standings">Full table ${icon('arrow')}</a></div>
+      <table class="tbl"><thead><tr><th class="l">Team</th><th>W-L</th><th>PCT</th><th>GB</th><th>Strk</th></tr></thead><tbody>
+      ${rows.map((r) => { const s2 = teamStats(db, r.id); return `<tr><td class="l"><a class="h2-tm" href="/teams/${esc(r.id)}"><span class="h2-rk">${r.rank}</span>${logo(r.team, 26)}<b>${esc(r.team.name)}</b></a></td><td><b>${r.record}</b></td><td>${r.gp ? r.pct.toFixed(3).replace(/^0/, '') : '.000'}</td><td>${gb(r)}</td><td>${s2.streak || '–'}</td></tr>`; }).join('')}
+      </tbody></table>
+      <a class="h2-road" href="/playoffs">${icon('trophy')}<span><b>The Playoffs${pDays != null && pDays > 0 ? ` in ${pDays} days` : ''}</b><small>All four teams · double elimination · Super Bowl May 20${left ? ` · ${left} regular-season games left` : ''}</small></span>${icon('arrow')}</a></div>`;
+
+    // league leaders
+    const R = ratings(db).filter((x) => !x.t.archived);
+    const top = (k) => R.filter((x) => x[k] > 0).sort((a, b) => b[k] - a[k] || b.r - a.r)[0];
+    const leaders = [['td', 'Touchdowns'], ['pass', 'TD passes'], ['int', 'Interceptions'], ['mvp', 'Game MVPs']].map(([k, n]) => [n, top(k), k]).filter(([, x]) => x);
+    const lead4 = leaders.length ? `<div class="card"><div class="card-h"><h2>${icon('star')} Leaders</h2><a href="/stats/players">All stats ${icon('arrow')}</a></div><div class="h2-leaders">
+      ${leaders.map(([n, x, k]) => `<a class="h2-ld" href="${playerUrl(x.t, x.p)}" style="--a:${esc(x.t.color)}">${avatar(x.t, x.p, 46)}<span><small>${esc(n)}</small><b>${esc(x.p.name)}</b><em>${esc(x.t.name)}</em></span><strong>${x[k]}</strong></a>`).join('')}</div></div>` : '';
+
+    // the next few game days
+    const nextDays = [...new Set(dated.filter((g) => g.date > (heroDate || t) && g.status === 'scheduled').map((g) => g.date))].slice(0, 4);
+    const soon = nextDays.length ? `<div class="card"><div class="card-h"><h2>${icon('cal')} Coming up</h2><a href="/schedule">Schedule ${icon('arrow')}</a></div><div class="h2-soon">
+      ${nextDays.map((d) => { const dd = dp(d), gs = dated.filter((g) => g.date === d); const bw = gs.find((g) => g.bowl && g.type !== 'playoff'); return `<div class="h2-day"><div class="h2-dd"><b>${esc(dd.dow)}</b><span>${esc(dd.mon)} ${dd.day}</span></div><div class="h2-dg">${bw ? `<span class="tag bowl">${esc(bowlName(db, bw.bowl))}</span>` : ''}${gs.map((g) => `<a href="/games/${esc(g.id)}">${logo(db.teams[g.home], 20)}<b>${esc(db.teams[g.home].abbr)}</b><i>vs</i><b>${esc(db.teams[g.away].abbr)}</b>${logo(db.teams[g.away], 20)}</a>`).join('')}</div></div>`; }).join('')}</div></div>` : '';
+
+    // Pick'em top 5 and the champ of the week
+    const top5 = board.slice(0, 5);
+    const lb = top5.length ? `<div class="card"><div class="card-h"><h2>${icon('pick')} Pick'em leaders</h2><a href="/pickem/leaderboard">Leaderboard ${icon('arrow')}</a></div><ol class="h2-lb">
+      ${top5.map((u, i) => `<li class="${u.name === name ? 'me' : ''}"><span>${i + 1}</span><a href="/pickem/u/${esc(u.name)}">@${esc(u.name)}</a><b>${icon('coin')}${u.balance >= 1e6 ? (u.balance / 1e6).toFixed(u.balance >= 1e8 ? 0 : 1) + 'M' : u.balance.toLocaleString('en-US')}</b></li>`).join('')}</ol>
+      ${champW ? `<a class="h2-champ" href="/pickem/u/${esc(champW.name)}">${icon('star')}<span>Champion of the week: <b>@${esc(champW.name)}</b></span><em class="up">${signed(champW.profit)}</em></a>` : ''}</div>` : '';
+
+    // news: the Midweek Recap and the latest move
+    const tx = [...(db.transactions || [])].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)[0];
+    const news = mw || tx ? `<div class="card"><div class="card-h"><h2>${icon('info')} News</h2></div>
+      ${mw ? `<a class="h2-news" href="/midweek"><small>The Midweek Recap · ${esc(shortDate(mw.date))}</small><b>${esc(mw.headline)}</b><span class="muted sm">${esc(mw.intro.slice(0, 120))}${mw.intro.length > 120 ? '…' : ''}</span></a>` : ''}
+      ${tx ? `<div class="h2-news"><small>Latest move · ${esc(shortDate(tx.date))}</small><div class="sm">${txLine(db, tx)}</div><a class="sm" href="/transactions">All transactions ${icon('arrow')}</a></div>` : ''}</div>` : '';
+
+    const play = `<div class="h2-play">
+      <a class="h2-tile t1" href="/arcade">${icon('arc')}<b>Arcade</b><span>Games for coins</span></a>
+      <a class="h2-tile t2" data-offers href="/pickem/cards">${icon('card')}<b>MFL Cards</b><span>Packs, Lineup, trades</span></a>
+      <a class="h2-tile t3" href="/pickem/survivor">${icon('fire')}<b>Survivor</b><span>Pick one team a day</span></a>
+      <a class="h2-tile t4" href="/coins">${icon('coin')}<b>Earn coins</b><span>Every way to earn</span></a></div>`;
+
+    const cdScript = `<script>(()=>{const el=document.querySelectorAll('.h2-cd');if(!el.length)return;const f=()=>el.forEach((e)=>{let s=Math.max(0,Math.floor((+e.dataset.ts-Date.now())/1000));const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60),x=s%60;e.textContent=d?d+'d '+h+'h '+m+'m':h?h+'h '+m+'m':m+'m '+String(x).padStart(2,'0')+'s'});f();setInterval(f,1000)})()</script>`;
+    return res.send(layout(req, 'Metcalf Football League', `<div class="wrap home h2">
+      ${hero}${you}
+      <div class="h2-grid">
+        <div class="col">${stand}${soon}${news}</div>
+        <div class="col">${lead4}${lb}</div>
+      </div>
+      <h2 class="h2-sec">Play</h2>${play}
+    </div>${cdScript}`));
   }
 
   // your picks (or an invitation to play)
@@ -733,7 +853,7 @@ app.get('/teams', (req, res) => {
   const db = load();
   const rows = L.isFour(db) ? Object.fromEntries(L.standings(db).map((r) => [r.id, r])) : {};
   res.send(layout(req, 'Teams', pageHead('2026–27 Season', 'Teams', 'Tap a team for its roster, schedule, depth chart and stats.') + `<div class="wrap"><div class="team-tiles">
-    ${L.liveTeams(db).map((tm) => { const sx = teamStats(db, tm.id); return `<a class="team-tile" href="/teams/${esc(tm.id)}" style="--a:${esc(tm.color)}">${logo(tm, 64)}<div><b>${esc(tm.name)}</b><small>${esc(tm.city)} · ${tm.roster.length} players${rows[tm.id] ? ' · #' + rows[tm.id].rank : ''}</small></div><b class="rec">${record(sx)}<small>${sx.pf}–${sx.pa}</small></b></a>`; }).join('')}
+    ${L.liveTeams(db).map((tm) => { const sx = teamStats(db, tm.id); return `<a class="team-tile" href="/teams/${esc(tm.id)}" style="--a:${esc(tm.color)}">${logo(tm, 64)}<div><b>${esc(tm.name)}</b><small>${tm.city ? esc(tm.city) + ' · ' : ''}${tm.roster.length} players${rows[tm.id] && sx.gp ? ' · ' + ordinal(rows[tm.id].rank) + ' place' : ''}</small></div><b class="rec">${record(sx)}</b></a>`; }).join('')}
   </div></div>`));
 });
 
@@ -761,6 +881,14 @@ app.get('/schedule', (req, res) => {
     `<div class="wrap">${monthTabs('/schedule', months, cur)}${dayGroups(db, games)}${tbd.length ? `<section class="day"><h3>Date TBD</h3><div class="grid-cards">${tbd.map((g) => gameCard(db, g, { noDate: true })).join('')}</div></section>` : ''}</div>`));
 });
 
+// Before the first game of the 4-team season: the first game day, and the way to the old 2-team scores.
+function scoresEmpty(db) {
+  const first = L.currentGames(db).filter((g) => g.date && g.status === 'scheduled').sort((a, b) => a.date.localeCompare(b.date))[0];
+  const day = first ? L.currentGames(db).filter((g) => g.date === first.date) : [];
+  return `<div class="card empty-st"><h2>No scores yet</h2><p class="muted">${first ? `The first games are ${esc(longDate(first.date))} at ${time12(first.time)}. Scores show up here live.` : 'Scores show up here once games are played.'}</p>
+    <div class="btn-row"><a class="btn" href="/schedule">${icon('cal')} Full schedule</a>${L.isFour(db) ? `<a class="btn ghost" href="/archive">Pineapples &amp; KTCS scores (Archive)</a>` : ''}</div></div>
+    ${day.length ? `<div class="gc-pair" style="margin-top:16px">${day.map((g) => gameCard(db, g)).join('')}</div>` : ''}`;
+}
 app.get('/scores', (req, res) => {
   const db = load();
   const t = today();
@@ -769,7 +897,7 @@ app.get('/scores', (req, res) => {
   const cur = months.includes(req.query.month) ? req.query.month : months[months.length - 1];
   const games = played.filter((g) => g.date.startsWith(cur || '')).sort((a, b) => b.date.localeCompare(a.date) || String(a.time).localeCompare(String(b.time)));
   res.send(layout(req, 'Scores', pageHead('2026–27 Season', 'Scores') +
-    `<div class="wrap">${months.length ? monthTabs('/scores', months, cur) : ''}${dayGroups(db, games) || '<p class="muted">No scores yet.</p>'}</div>`));
+    `<div class="wrap">${months.length ? monthTabs('/scores', months, cur) : ''}${dayGroups(db, games) || scoresEmpty(db)}</div>`));
 });
 
 app.get('/games/:id', (req, res) => {
@@ -827,9 +955,9 @@ app.get('/games/:id', (req, res) => {
     <section class="gh" style="--a:${esc(a.color)};--b:${esc(b.color)}"><div class="wrap">
       <div class="gh-meta">${lbl ? `<span class="tag ${g.type}">${esc(lbl)}</span>` : ''}<span>${icon('cal')} ${esc(longDate(g.date))}${g.date ? ' · ' + time12(g.time) : ''}</span><span>${icon('pin')} ${esc(venueOf(g))}</span></div>
       <div class="gh-row">
-        <a href="/teams/${a.id}" class="gh-team ${w && w !== a.id ? 'dim' : ''}">${logo(a, 96)}<b>${esc(a.name)}</b><small>${esc(a.city)} · ${record(teamStats(db, a.id))}</small></a>
+        <a href="/teams/${a.id}" class="gh-team ${w && w !== a.id ? 'dim' : ''}">${logo(a, 96)}<b>${esc(a.name)}</b><small>${a.city ? esc(a.city) + ' · ' : ''}${record(teamStats(db, a.id))}</small></a>
         <div class="gh-mid">${center}</div>
-        <a href="/teams/${b.id}" class="gh-team ${w && w !== b.id ? 'dim' : ''}">${logo(b, 96)}<b>${esc(b.name)}</b><small>${esc(b.city)} · ${record(teamStats(db, b.id))}</small></a>
+        <a href="/teams/${b.id}" class="gh-team ${w && w !== b.id ? 'dim' : ''}">${logo(b, 96)}<b>${esc(b.name)}</b><small>${b.city ? esc(b.city) + ' · ' : ''}${record(teamStats(db, b.id))}</small></a>
       </div>
       ${g.betsVoid ? `<div class="gh-note"><b>Pick'em voided</b> · Every pick on this game was cancelled and refunded by the commissioner${g.voidReason ? ': ' + esc(g.voidReason) : ''}.</div>` : ''}
       ${g.reason ? `<div class="gh-note">${g.status === 'postponed' ? '<b>Postponed</b> · ' : g.type === 'exhibition' ? '<b>Exhibition</b> · ' : ''}${esc(g.reason)}</div>` : ''}
@@ -856,7 +984,7 @@ function recapCard(db, g, req) {
 function preview(db, g) {
   const a = db.teams[g.home], b = db.teams[g.away];
   const sA = teamStats(db, a.id), sB = teamStats(db, b.id);
-  const prev = db.games.filter((x) => isFinal(x) && x.date < (g.date || '9999')).sort((x, y) => y.date.localeCompare(x.date));
+  const prev = db.games.filter((x) => isFinal(x) && x.date < (g.date || '9999') && [x.home, x.away].includes(a.id) && [x.home, x.away].includes(b.id)).sort((x, y) => y.date.localeCompare(x.date));
   const last = prev[0];
   const lead = (t) => playerLeaders(db).filter((p) => p.team === t.id).sort((x, y) => y.td - x.td)[0];
   const open = pk.isOpen(db, g, TZ);
@@ -878,7 +1006,7 @@ function preview(db, g) {
     ${line('Streak', sA.streak || '–', sB.streak || '–')}
     ${line('TD leader', ldr(a), ldr(b))}
     <p class="pv-note">${last ? `Last meeting: <a href="/games/${last.id}">${esc(db.teams[winner(last) || last.home].name)} ${winner(last) ? 'won' : 'tied'} ${Math.max(last.homeScore, last.awayScore)}–${Math.min(last.homeScore, last.awayScore)}</a> on ${esc(shortDate(last.date))}.` : 'First meeting of the season.'}
-      ${m ? ` Pick'em gives the ${esc(a.name)} a ${wp(a)}% chance and the ${esc(b.name)} ${wp(b)}%. To beat the margin pick, the ${esc(db.teams[m.fav].name)} need to win by ${Math.ceil(m.line)} or more.` : ''}</p>
+      ${m ? ` Pick'em gives ${esc(theT(a.name))} a ${wp(a)}% chance to win and ${esc(theT(b.name))} ${wp(b)}%${wp(a) + wp(b) < 100 ? ` (a tie is ${100 - wp(a) - wp(b)}%)` : ''}. To beat the margin pick, ${esc(theT(db.teams[m.fav].name))} need to win by ${Math.ceil(m.line)} or more.` : ''}</p>
     ${open ? `<a class="btn" href="/pickem">${icon('coin')} Make your picks: ${m.list.length} picks</a>` : ''}
   </div>`;
 }
