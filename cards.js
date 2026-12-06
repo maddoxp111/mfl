@@ -1193,7 +1193,7 @@ function packInfo(db, type, ctx = {}) {
 }
 function packTypes(db) {
   const d = nowOf().slice(0, 10), shown = (P) => !P.week || (d >= weekOf(P).from && d <= weekOf(P).to);
-  return [...Object.keys(PACKS).filter((k) => !PACKS[k].retired && shown(PACKS[k])), ...Object.keys(db.teams).map((id) => 'team-' + id)];
+  return [...Object.keys(PACKS).filter((k) => !PACKS[k].retired && shown(PACKS[k])), ...cardTeams(db).filter((t) => !t.archived).map((t) => 'team-' + t.id)]; // no packs for the archived 2-team rosters
 }
 const nowOf = (ctx) => (ctx && ctx.now) || pk.nowLocal(process.env.TZ_LEAGUE || 'America/Chicago');
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -1237,9 +1237,10 @@ function rivalPack(db, ctx) {
   for (const [id, k] of Object.entries(ctx.own || {})) { const c = cardInfo(db, id); if (c) n[c.t.id] = (n[c.t.id] || 0) + k; }
   for (const id of ctx.lineup || []) { const c = id && cardInfo(db, id); if (c) n[c.t.id] = (n[c.t.id] || 0) + 5; }
   const home = Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0];
-  if (!home || !db.teams[home] || Object.keys(db.teams).length < 2) return {};
+  const ids = cardTeams(db).filter((t) => !t.archived).map((t) => t.id);
+  if (!home || !db.teams[home] || ids.length < 2) return {};
   const g = db.games.filter((x) => x.status === 'scheduled' && (x.home === home || x.away === home)).sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`))[0];
-  const rid = g ? (g.home === home ? g.away : g.home) : Object.keys(db.teams).filter((x) => x !== home).sort((a, b) => (n[a] || 0) - (n[b] || 0))[0];
+  const rid = g ? (g.home === home ? g.away : g.home) : ids.filter((x) => x !== home).sort((a, b) => (n[a] || 0) - (n[b] || 0))[0];
   const R = db.teams[rid], H = db.teams[home];
   if (!R) return {};
   return { name: `Rival Pack: ${R.name}`, team: R.id, pool: (c) => c.t.id === R.id, desc: `3 ${R.name} cards. Your collection is mostly ${H.name}, so these are the other side.`, inside: `Only ${R.city ? R.city + ' ' : ''}${R.name} players.` };

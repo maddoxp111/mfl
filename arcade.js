@@ -12,6 +12,10 @@ const { Worker } = require('worker_threads');
 const cards = require('./cards');
 const bjMod = require('./blackjack');
 const { DUNK } = require('./dunkwitness');
+// The teams the games use: the live teams (the 4-team league's archived Pineapples and KTCS keep frozen copies of players).
+const liveTeams = (db) => Object.values(db.teams || {}).filter((t) => !t.archived);
+// The real team you play as in 3D Blitz without a full Lineup: the one with the most players (ties: the first).
+const defaultTeam = (db) => liveTeams(db).reduce((a, t) => (!a || t.roster.length > a.roster.length ? t : a), null);
 const BJ = bjMod.BJ;
 
 // Levels by stored index. 3D Blitz alone has the two past Legend: GOAT (index 4) and Hall of Fame (index 5, between Legend and
@@ -447,7 +451,7 @@ module.exports = function arcade(app, h) {
     return tot;
   }
   function triviaQuiz(db, rng, n) {
-    const teams = Object.values(db.teams), players = teams.flatMap((t) => t.roster.map((p) => ({ t, p })));
+    const teams = liveTeams(db), players = teams.flatMap((t) => t.roster.map((p) => ({ t, p })));
     const tot = seasonLines(db), stat = (x, k) => tot[x.t.id + '|' + x.p.id]?.[k] || 0;
     const finals = db.games.filter((g) => g.status === 'final' && g.homeScore != null);
     const pick = (arr) => arr[Math.floor(rng() * arr.length)];
@@ -495,7 +499,7 @@ module.exports = function arcade(app, h) {
   const gameScripts = (names) => names.map((f) => `<script src="${esc(assetUrl('arcade/' + f + '.js'))}"></script>`).join('');
 
   // ---------- routes ----------
-  require('./career')(app, h, db => Object.values(db.teams).slice(0, 2).map(t => ({
+  require('./career')(app, h, db => liveTeams(db).map(t => ({
     ...bowlTeam(db, null, t.id), id: t.id,
   })));
   // The supplied runtime has global input handlers, so isolate it in a frame. Its scripts load as ordinary files from
@@ -549,7 +553,7 @@ module.exports = function arcade(app, h) {
       } else if (req.body.game === 'dunk3d') {
         data = dunkData(db, user, level, seed, { qmin: practice ? req.body.qmin : 2 });
       } else if (req.body.game === 'memory') {
-        data = { players: Object.values(db.teams).flatMap((t) => t.roster.map((p) => ({ name: p.name, team: t.name, color: t.color, color2: t.color2, photo: p.photo ? '/media/' + p.photo : null, number: p.number || '' }))) };
+        data = { players: liveTeams(db).flatMap((t) => t.roster.map((p) => ({ name: p.name, team: t.name, color: t.color, color2: t.color2, photo: p.photo ? '/media/' + p.photo : null, number: p.number || '' }))) };
       }
       if (practice) return json(res, { ok: true, id: null, seed, level, levelName: LEVELS[level], risk: false, data });
       user.arcade = user.arcade || [];
@@ -578,7 +582,7 @@ module.exports = function arcade(app, h) {
   });
   // Your Lineup if you have one (all 11, QB first), otherwise a real team's lineup.
   function blitzData(db, user) {
-    const team = bowlTeam(db, user, 'mine') || bowlTeam(db, user, Object.keys(db.teams)[0]);
+    const team = bowlTeam(db, user, 'mine') || bowlTeam(db, user, (defaultTeam(db) || {}).id);
     return { players: (team.players || []).filter(Boolean).map((p) => rosterEntry(team, p)) };
   }
   // ---------- 3D Dunk ----------
@@ -685,7 +689,7 @@ module.exports = function arcade(app, h) {
     if (saved) return { kind: 'lineup', team: strip(dunkMine(db, user, saved)) };
     const auto = dunkAutoCards(db, user);
     if (auto) return { kind: 'auto', team: strip(dunkMine(db, user, auto)) };
-    const teams = Object.values(db.teams).filter((t) => t.roster && t.roster.length), pool = teams.filter((t) => t.id !== avoidId);
+    const teams = liveTeams(db).filter((t) => t.roster && t.roster.length), pool = teams.filter((t) => t.id !== avoidId);
     const list = pool.length ? pool : teams;
     const r = rnd || Math.random;
     if (list.length) { const t = dunkRealTeam(db, list[Math.floor(r() * list.length)], r); const id = t.teamId; delete t.teamId; return { kind: 'real', team: strip(t), teamId: id }; }
@@ -698,7 +702,7 @@ module.exports = function arcade(app, h) {
   }
   function dunkData(db, user, level, seed, opts = {}) {
     const rnd = rngFrom('dunk:' + seed);
-    const teams = Object.values(db.teams).filter((t) => t.roster && t.roster.length);
+    const teams = liveTeams(db).filter((t) => t.roster && t.roster.length);
     // his saved lineup, else his six best cards (the same auto-pick Head to Head uses), else a random real MFL team
     const auto = user && !dunkLineupCards(db, user) ? dunkAutoCards(db, user) : null;
     const mine = dunkMine(db, user) || (auto ? dunkMine(db, user, auto) : null);
@@ -943,9 +947,9 @@ module.exports = function arcade(app, h) {
       const name = currentUser(req);
       const { user, acct } = await loadAccount(db, name);
       // Every real MFL player with ratings, photo and look, for building rosters.
-      const players = Object.values(db.teams).flatMap((t) => t.roster.map((p) => ({ ...bowlPlayer(db, t, p, '', null), id: p.id, team: t.id, photo: p.photo ? '/media/' + p.photo : null, tag: p.tag || '' })));
-      const teams = Object.values(db.teams).map((t) => ({ id: t.id, name: t.name, city: t.city, abbr: t.abbr, color: t.color, color2: t.color2 }));
-      const realOf = (nm) => { for (const t of Object.values(db.teams)) { const x = t.roster.find((r) => r.name === nm); if (x) return { id: x.id, team: t.id, photo: x.photo ? '/media/' + x.photo : null }; } return {}; };
+      const players = liveTeams(db).flatMap((t) => t.roster.map((p) => ({ ...bowlPlayer(db, t, p, '', null), id: p.id, team: t.id, photo: p.photo ? '/media/' + p.photo : null, tag: p.tag || '' })));
+      const teams = liveTeams(db).map((t) => ({ id: t.id, name: t.name, city: t.city, abbr: t.abbr, color: t.color, color2: t.color2 }));
+      const realOf = (nm) => { for (const t of [...liveTeams(db), ...Object.values(db.teams)]) { const x = t.roster.find((r) => r.name === nm); if (x) return { id: x.id, team: t.id, photo: x.photo ? '/media/' + x.photo : null }; } return {}; };
       const mine = h.careerLineup(db, user);
       const lineup = mine ? mine.players.filter(Boolean).map((p) => ({ ...p, ...realOf(p.name) })) : null;
       const boot = { user: name || null, players, teams, cpuTeams: CPU_TEAMS, slots: BF_SLOTS, prizes: GAMES.blitz3d.prizes.slice(0, 6), lineup };
@@ -1029,7 +1033,7 @@ module.exports = function arcade(app, h) {
       }).filter(Boolean).sort((x, y) => y.o - x.o || x.n.localeCompare(y.n));
       const saved = user && user.bbLineup && Array.isArray(user.bbLineup.cards) ? user.bbLineup.cards : [];
       const mine = user ? dunkMine(db, user) : null;
-      const firstTeam = Object.values(db.teams)[0];
+      const firstTeam = liveTeams(db)[0];
       const levels = levelsOf(G).map((i) => `<label class="lvl"><input type="radio" name="level" value="${i}" ${i === 0 ? 'checked' : ''}><span><b>${LEVELS[i]}</b><small>Win ${fmt(G.prizes[i])}</small><em>Risk: put up ${fmt(G.prizes[i])} → win ${fmt(Math.round(G.prizes[i] * RISK_MULT[i]))}</em><small class="dk-lvl-s">${i >= 4 ? 'vs a CPU all-star team' : 'vs a real MFL team'}</small></span></label>`).join('');
       const runs = Object.keys(RUNS), pending = pendingRun(user, id), pi = pending ? runInfo(pending) : null;
       const qm = String(req.query.mode), want = user && (runs.includes(qm) || qm === 'coins') ? qm : 'practice'; // a free practice game unless the link asks for coins or a run
@@ -1150,8 +1154,8 @@ module.exports = function arcade(app, h) {
       const fullLineup = !!user && myLineup(db, user).filter(Boolean).length === POSITIONS.length;
       const lineupOk = id !== 'bowl' || fullLineup;
       const levels = levelsOf(G).map((i) => [LEVELS[i], i]).map(([n, i]) => `<label class="lvl"><input type="radio" name="level" value="${i}" ${i === 0 ? 'checked' : ''}><span><b>${n}</b><small>Win ${fmt(G.prizes[i])}</small><em>Risk: put up ${fmt(G.prizes[i])} → win ${fmt(Math.round(G.prizes[i] * RISK_MULT[i]))}</em></span></label>`).join('');
-      const teamOpts = (sel) => [user ? ['mine', 'My Lineup'] : null, ...Object.values(db.teams).map((t) => [t.id, t.name]), ...CPU_TEAMS.slice(0, 4).map((c, i) => ['cpu' + i, c.name + ' (CPU)'])].filter(Boolean).map(([v, n]) => `<option value="${v}" ${v === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
-      const teamsIds = Object.keys(db.teams);
+      const teamOpts = (sel) => [user ? ['mine', 'My Lineup'] : null, ...liveTeams(db).map((t) => [t.id, t.name]), ...CPU_TEAMS.slice(0, 4).map((c, i) => ['cpu' + i, c.name + ' (CPU)'])].filter(Boolean).map(([v, n]) => `<option value="${v}" ${v === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
+      const teamsIds = liveTeams(db).map((t) => t.id);
       const script = gameScripts(['arcade', ...(G.verify ? ['engines'] : []), id]);
       const runs = id === 'blitz3d' ? Object.keys(RUNS) : [], pending = id === 'blitz3d' ? pendingRun(user, id) : null;
       const cont = id === 'blitz3d' ? await resumable(name, user) : null; // a run game left in progress
@@ -1194,7 +1198,7 @@ module.exports = function arcade(app, h) {
               var bt=!f.mfield||f.mfield.value==='blacktop';MK.forEach(function(k){var i=f.querySelector('input[name='+k+']');if(!i)return;var lk=run&&(k in LOCK);i.disabled=lk||(k==='big'&&!bt);i.checked=lk?LOCK[k]:k==='big'&&!bt?false:!!mine[k];i.closest('label').classList.toggle('locked',lk||(k==='big'&&!bt));});
               var tv=f.tod?f.tod.value:'',clr=(tv||u.toLowerCase())==='night'?'Clear':'Sunny';f.querySelectorAll('[data-usual=tod]').forEach(function(e){e.textContent=u;});f.querySelectorAll('[data-usual=wx],[data-sunny]').forEach(function(e){e.textContent=clr;});};
             f.addEventListener('change',function(e){var n=e.target&&e.target.name;if(n==='venue'||n==='tod'||n==='weather'||n==='mfield')put(n,e.target.value);if(MK.indexOf(n)>=0&&!e.target.disabled){mine[n]=e.target.checked;put('met',JSON.stringify(mine));}sync();});sync();})();</script>` : ''}
-          ${id === 'blitz3d' ? `<p class="muted sm">${fullLineup ? 'Your Lineup takes the field: all 11 (QB, RB, three WRs, TE and five linemen).' : `Set a full Lineup (all 11 positions) to play with your own cards. <a href="/pickem/cards">Set it up →</a> Until then you play as the ${esc(db.teams[teamsIds[0]]?.name || 'MFL')}.`}</p>` : ''}
+          ${id === 'blitz3d' ? `<p class="muted sm">${fullLineup ? 'Your Lineup takes the field: all 11 (QB, RB, three WRs, TE and five linemen).' : `Set a full Lineup (all 11 positions) to play with your own cards. <a href="/pickem/cards">Set it up →</a> Until then you play as ${esc(defaultTeam(db) ? (/^the /i.test(defaultTeam(db).name) ? defaultTeam(db).name : 'the ' + defaultTeam(db).name) : 'an MFL team')}.`}</p>` : ''}
           <label class="risk" data-coins><input type="checkbox" name="risk" value="1"><span><b>Risk mode</b><small>Put up the whole prize for ${RISK_MULT[0]}× to ${Math.max(...RISK_MULT.slice(0, G.prizes.length))}× back when you win. Lose it all when you don't.</small></span></label>
           ${user ? `<p class="muted sm" data-coins>Every win pays. Leaving mid-game counts as a loss.</p>` : ''}
           <button type="submit" class="btn arc-go">${icon('fire')} <span data-label>Play</span></button><p id="arcMsg" class="err"></p>
@@ -1233,7 +1237,7 @@ module.exports = function arcade(app, h) {
     const db = load();
     const sel = (name, vals, cur, labels) => `<select name="${name}">${vals.map((v, i) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(labels ? labels[i] : v)}</option>`).join('')}</select>`;
     const buildDesc = (b) => { const x = BUILDS.find((y) => y[0] === b); return x ? `${x[1]}: ${x[2]}` : 'Default: set by height'; };
-    const rows = Object.values(db.teams).map((t) => `<section class="card"><div class="card-h"><h2>${esc(t.name)}</h2></div><div class="looks">
+    const rows = liveTeams(db).map((t) => `<section class="card"><div class="card-h"><h2>${esc(t.name)}</h2></div><div class="looks">
       ${t.roster.map((p) => { const L = p.look || {}; return `<form method="post" action="/admin/looks/${esc(t.id)}/${esc(p.id)}" class="look" id="${esc(p.id)}" data-color="${esc(t.color)}" data-color2="${esc(t.color2)}">
         <div class="look-art"><canvas width="10" height="25"></canvas><svg class="bsil" viewBox="0 0 40 60" aria-hidden="true"><g><circle cx="20" cy="10" r="6"/><rect x="12" y="17" width="16" height="20" rx="5"/><rect x="13" y="36" width="6" height="21" rx="3"/><rect x="21" y="36" width="6" height="21" rx="3"/><rect x="6" y="18" width="5" height="16" rx="2.5"/><rect x="29" y="18" width="5" height="16" rx="2.5"/></g></svg></div><b>${esc(p.name)}</b>
         <label>Skin ${sel('skin', LOOK_OPTS.skin, L.skin ?? 0, ['Light', 'Fair', 'Tan', 'Brown', 'Dark'])}</label>
@@ -1273,7 +1277,7 @@ module.exports = function arcade(app, h) {
   const attrText = (k, v) => (k === 'hgt' ? `${Math.floor(v / 12)}'${v % 12}"` : k === 'wgt' ? `${v} lb` : String(v));
   const TAG_NAME = { C: 'Captain', TR: 'Team rep', FA: 'Free agent' };
   app.get('/admin/ratings', h.requireAdmin, (req, res) => {
-    const db = load(), teams = Object.values(db.teams);
+    const db = load(), teams = liveTeams(db);
     const row = (t, p) => {
       const d = derivedAttrs(db, t, p), a = playerAttrs(db, t, p), custom = !!(p.attr && typeof p.attr === 'object');
       const tag = TAG_NAME[p.tag] || (String(p.tag || '').startsWith('Rd') ? 'Round ' + String(p.tag).replace(/\D/g, '') : '');

@@ -841,11 +841,11 @@ body.vs-playing .ftr{display:none}
       const user = name ? await getDoc(userKey(name), { fresh: true }) : null;
       const balance = user ? await balanceOf(user) : null;
       const secs = Math.round(GONE_MS / 1000);
-      const firstTeam = Object.values(db.teams)[0];
+      const firstTeam = Object.values(db.teams).filter((t) => !t.archived).reduce((a, t) => (!a || t.roster.length > a.roster.length ? t : a), null); // the team blitzData falls back to
       const how = `<section class="card"><div class="card-h"><h2>How it works</h2></div><ul class="how">
         <li>Pick someone under <b>Online now</b> and send a challenge: a wager (0 for a friendly), 1, 2 or 3-minute quarters and where: The Stadium, Hancock Stadium or Wildcat Blacktop (its house rules: throw-offs, touchdowns worth 7, one game clock and a last play, and on the small field 7 on 7 with no rush before 7 banana; you pick the field size and tackle or two-hand touch). They have a minute to accept.</li>
         <li>When they accept, both wagers are held until the game ends. The winner gets both: 2× the wager.</li>
-        <li>Your Lineup takes the field (all 11). No full Lineup yet? You play as the ${esc(firstTeam ? firstTeam.name : 'MFL')}.</li>
+        <li>Your Lineup takes the field (all 11). No full Lineup yet? You play as ${esc(firstTeam ? (/^the /i.test(firstTeam.name) ? firstTeam.name : 'the ' + firstTeam.name) : 'an MFL team')}.</li>
         <li>No ties: a tied game goes to overtime. Quitting a game that has kicked off counts as a loss.</li>
         <li>Lose your connection and you have ${secs} seconds to come back before it counts as a loss. If the server restarts mid-game, both wagers come back.</li></ul></section>`;
       const head = `<div class="arc-head"><a href="/arcade/blitz3d" class="muted sm">${icon('arrow')} 3D Blitz</a><h1><span>🆚</span> Head to Head</h1><p class="muted">3D Blitz, live, against another MFL player. Put coins on it, or play a friendly.</p>${user ? `<span class="arc-bal"><span class="coins">${icon('coin')}<span data-balance>${fmt(balance)}</span></span></span>` : ''}</div>`;

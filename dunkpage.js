@@ -103,7 +103,7 @@ module.exports = function dunkVersusPage(app, h) {
       let balance = null;
       if (user) { try { balance = accountOf(db, user, await survivorNow(db)).balance; } catch (e) { balance = 0; } }
       const secs = Math.round((Number(process.env.VERSUS_GONE_MS) > 0 ? Number(process.env.VERSUS_GONE_MS) : 60e3) / 1000);
-      const firstTeam = Object.values(db.teams)[0];
+      const firstTeam = Object.values(db.teams).find((t) => !t.archived);
       const how = `<section class="card"><div class="card-h"><h2>How it works</h2></div><p>Challenge a friend who is online. Keep this page open.</p><details class="dkv-det"><summary>Details</summary><ul class="how">
         <li>Pick someone under <b>Online now</b> and send a challenge: a wager of 0 to ${fmtN(MAX_WAGER)} coins (0 is a friendly) and 1, 2 or 3-minute quarters. They have a minute to accept.</li>
         <li>When they accept, both wagers are held until the game ends. The winner gets both: 2× the wager.</li>

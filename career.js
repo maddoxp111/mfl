@@ -88,7 +88,7 @@ module.exports = function registerCareer(app, h, siteTeams) {
         ...saves.snapshot(doc) }).replace(/</g, '\\u003c');
       res.set('Cache-Control', 'no-store').send(layout(req, 'Modern Bowl Career', `<div class="wrap career-page">
         <div class="career-heading"><a href="/arcade/bowl">← Modern Bowl</a><span>WILDCAT STADIUM · McLEAN COUNTY</span></div>
-        ${!name ? `<section class="career-login"><h1>MFL Football Career</h1><p>Build your Metcalf legacy. Coach either MFL team, develop your roster and bring home the County Cup.</p><a class="pixel-button" href="/pickem/login?next=/career/bowl">Log in to save your career</a><a class="pixel-button" href="/pickem/signup?next=/career/bowl">Create an account</a></section>` : ''}
+        ${!name ? `<section class="career-login"><h1>MFL Football Career</h1><p>Build your Metcalf legacy. Coach an MFL team, develop your roster and bring home the County Cup.</p><a class="pixel-button" href="/pickem/login?next=/career/bowl">Log in to save your career</a><a class="pixel-button" href="/pickem/signup?next=/career/bowl">Create an account</a></section>` : ''}
         <p id="career-error" class="err" role="alert"></p><p id="career-status" role="status" aria-live="polite"></p>
         <div id="career-hub"></div><section id="career-field" hidden></section>
         <p class="career-note">A fictional MFL competition featuring local middle schools. Leaving or refreshing during a game is a 0–21 loss. Program credits stay in your career; every win you play also pays site coins at your career's difficulty (${GAMES().bowl.prizes.map(fmt).join(' / ')}).</p>

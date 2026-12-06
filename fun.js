@@ -793,7 +793,7 @@ module.exports = function fun(app, h) {
     if (!name) return res.redirect('/pickem/login?next=/pickem/packs');
     const db = h.load();
     const type = String(req.body.type || '');
-    if (!cards.packInfo(db, type)) return res.redirect('/pickem/packs?m=bad');
+    if (!cards.packInfo(db, type) || (/^team-/.test(type) && !cards.packTypes(db).includes(type))) return res.redirect('/pickem/packs?m=bad');
     const user = await freshUser(name);
     const packs = (user.packs = user.packs || []);
     const ctx = packCtx(user), P = cards.packInfo(db, type, ctx);

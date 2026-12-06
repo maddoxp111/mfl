@@ -22,7 +22,7 @@ module.exports = function cardbook(app, h) {
       // Hidden cards (Big Doh Mi) are not in the book until you pull one.
       const all = cards.catalog(db).filter((c) => !c.hidden || own[c.id]);
       const types = cards.packTypes(db).map((t) => ({ t, P: cards.packInfo(db, t) }));
-      const teams = Object.values(db.teams);
+      const teams = cards.cardTeams(db).filter((t) => t.roster.length);
       const q = req.query, show = ['owned', 'missing'].includes(q.show) ? q.show : 'all', team = db.teams[q.team] ? q.team : '';
       // The GTA Launch Set has its own tab (it is not in a series).
       const tab = q.tab === 'sets' ? 'sets' : q.tab === 'weekly' ? 'weekly' : q.tab === 'gta' ? 'gta' : 'classic', set = tab === 'gta' ? cards.SET_MAP.get('gta') : cards.SET_MAP.get(String(q.set || '')) || null;

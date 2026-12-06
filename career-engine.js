@@ -108,7 +108,7 @@ function syncLineup(state, lineup) {
   return JSON.stringify(ours.players) !== before;
 }
 function start(siteTeams, teamId, level, coach, owner, lineup = null) {
-  requireThat(siteTeams.some(t => t.id === teamId), 'Choose one of the two MFL teams.');
+  requireThat(siteTeams.some(t => t.id === teamId), 'Choose one of the MFL teams.');
   requireThat(Number.isInteger(level) && level >= 0 && level <= 3, 'Choose a difficulty.');
   requireThat(!lineup || lineupPlayers(lineup), 'Dynamic Lineup careers need a full Lineup. Set it on the Cards page.');
   const seed = crypto.randomBytes(8).toString('hex');

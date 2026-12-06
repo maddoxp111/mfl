@@ -1181,6 +1181,18 @@ const UPDATES = [
       'Captains and reps: a new Who\'s playing tab in My team. Before picks lock, tick anyone who can\'t play so picks on him are refunded. There is also a How it works page that walks through game day, scoring and trades.',
     ],
   },
+  {
+    n: 110,
+    date: '2026-12-06',
+    title: 'The Arcade and Career with the four new teams',
+    items: [
+      'Modern Bowl Career and 3D Blitz Career: pick any of the four teams for a new career. Your careers from before keep going as they were.',
+      '3D Blitz without a full Lineup now plays as one of the new teams instead of the old Pineapples, and 3D Dunk only uses the four teams.',
+      'Trivia asks about this season\'s teams and players, and Memory uses the current players (no more duplicates from the old teams).',
+      'Modern Bowl practice lists the four teams to play as or against.',
+      'The Pineapples and KTCS team packs are gone from the pack store (they had no cards left), and the card book only lists the four teams.',
+    ],
+  },
 ];
 
 const latest = () => UPDATES.reduce((a, u) => (!a || u.n > a.n ? u : a), null);

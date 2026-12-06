@@ -603,7 +603,7 @@
     invalidate();
     const rng = rngFrom(seed + ':league');
     const used = new Set(BOOT.players.map((p) => p.name));
-    const reals = BOOT.teams.slice(0, 2);
+    const reals = BOOT.teams;
     const picks = cfg.mode === 'custom' ? (cfg.picks || []).map((id) => BOOT.players.find((p) => p.id === id)).filter(Boolean).slice(0, 3) : [];
     const pickIds = new Set(picks.map((p) => p.id));
     const divs = [[], []];
@@ -3265,7 +3265,7 @@
     const head = `<div class="bf-fhead" style="margin-bottom:10px"><button class="bf-btn bf-sm bf-ghost" data-a="wzBack">${ic('back')} ${W.step ? 'Back' : 'Saves'}</button><span class="bf-k">New career · Slot ${esc(W.slot)}</span></div>${steps}`;
     let body = '', can = true, nextLbl = 'Next';
     if (W.step === 0) {
-      const cards = BOOT.teams.slice(0, 2).map((t) => {
+      const cards = BOOT.teams.map((t) => {
         const ps = BOOT.players.filter((p) => p.team === t.id).sort((a, b) => (b.photo ? 1 : 0) - (a.photo ? 1 : 0) || b.ovr - a.ovr);
         return `<button class="bf-tcard ${W.mode === 'real' && W.realId === t.id ? 'bf-on' : ''}" style="--c1:${t.color}" data-a="wzReal" data-id="${esc(t.id)}">${sh(t, 'l')}<div style="min-width:0"><div class="bf-k">Real MFL team${t.city ? ' · ' + esc(t.city) : ''}</div><div class="bf-h2">${esc(t.name)}</div><div class="bf-sm bf-mu">${plural(ps.length, 'real player')} · avg ${Math.round(avg(ps, (p) => p.ovr)) || '-'} OVR</div><div class="bf-faces">${ps.slice(0, 6).map((p) => bootAv(p, 's', t)).join('')}</div></div></button>`;
       }).join('');
