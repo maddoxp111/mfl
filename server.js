@@ -551,6 +551,7 @@ function layout(req, title, body, opts = {}) {
   const tab = sec === 'standings' || sec === 'teams' ? 'scores' : sec === 'cards' ? 'more' : sec || 'more';
   const st = user ? TR.staffOf(db, user) : null;
   const offersN = st ? TR.offersWaiting(db, user) : 0;
+  const owed = st && !/^\/(team\/score|pickem\/log(in|out)|admin)(\/|$)/.test(cur) ? mustScore(db, st) : null;
   const NAV_P = { home: 1, arcade: 2, cards: 3, teams: 4, standings: 5, scores: 6, pickem: 7 }; // which links drop out first when the bar is too narrow
   const lk = (href, key, html) => `<a href="${href}" data-p="${NAV_P[key] || 9}" class="${sec === key ? 'on' : ''}${key === 'cards' ? ' nav-cards' : ''}">${html}</a>`;
   const groups = moreGroups(db, user, admin);
@@ -616,7 +617,7 @@ ${req.popups && req.popups.length ? `<script>window.MFL_POPS=${JSON.stringify(re
 // { id } instead, for popups the server keeps track of per account.
 (()=>{const Q=[];let open=false;const el=document.getElementById('mpop'),T=document.getElementById('mpopT'),B=document.getElementById('mpopB'),ok=document.getElementById('mpopOk'),disc=document.getElementById('disc');
 const local=(p)=>!p.seen||p.seen==='local',done=(p)=>{try{return local(p)&&localStorage.getItem('mfl-pop-'+p.id)==='1'}catch(e){return false}};
-function next(){if(open||!Q.length)return;if(disc&&!disc.hidden){setTimeout(next,400);return}const p=Q.shift();open=true;el.className='mpop '+(p.cls||'');T.textContent=p.title||'';B.innerHTML=p.html||'';const lbl=p.button||'Got it';ok.textContent=lbl;el.hidden=false;document.documentElement.classList.add('disc-on');
+function next(){if(open||!Q.length||document.getElementById('mustScore'))return;if(disc&&!disc.hidden){setTimeout(next,400);return}const p=Q.shift();open=true;el.className='mpop '+(p.cls||'');T.textContent=p.title||'';B.innerHTML=p.html||'';const lbl=p.button||'Got it';ok.textContent=lbl;el.hidden=false;document.documentElement.classList.add('disc-on');
 let wait=Math.max(0,p.wait|0);ok.disabled=wait>0;if(wait){ok.textContent=lbl+' ('+wait+')';const t=setInterval(()=>{wait--;if(wait>0){ok.textContent=lbl+' ('+wait+')';return}clearInterval(t);ok.disabled=false;ok.textContent=lbl;ok.focus()},1000)}else ok.focus();
 ok.onclick=()=>{if(ok.disabled)return;el.hidden=true;open=false;document.documentElement.classList.remove('disc-on');try{if(local(p))localStorage.setItem('mfl-pop-'+p.id,'1');else fetch(p.seen,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:p.id})}).catch(()=>{})}catch(e){}setTimeout(next,250)}}
 window.mflPopup=(p)=>{if(!p||!p.id||done(p)||Q.some((q)=>q.id===p.id))return;if(p.first)Q.unshift(p);else Q.push(p);next()};
@@ -624,6 +625,7 @@ window.mflPopup(${JSON.stringify(SITE_NOTICE).replace(/</g, '\\u003c')});
 (window.MFL_POPS||[]).forEach(window.mflPopup);})();
 </script>
 ${updatePop}
+${owed ? mustScorePop(db, owed) : ''}
 <script>
 document.querySelectorAll('.more>button').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();const p=b.parentElement,o=p.classList.contains('open');p.classList.toggle('open',!o);b.setAttribute('aria-expanded',String(!o))}));
 document.addEventListener('click',e=>{if(!e.target.closest('.more-m'))document.querySelectorAll('.more.open').forEach(d=>{d.classList.remove('open');d.firstElementChild.setAttribute('aria-expanded','false')})});
@@ -660,6 +662,26 @@ function kickoffTs(g) {
   const local = pk.nowLocal(TZ).replace(' ', 'T') + ':00Z';
   const offset = Date.parse(local) - Math.floor(Date.now() / 60000) * 60000;
   return Date.parse(`${g.date}T${g.time || '12:35'}:00Z`) - offset;
+}
+// The game a captain or rep must score before using the site: their team's game from the last two days that kicked off at
+// least 40 minutes ago and nobody has posted (no team-panel save, not final, not postponed, not reported as not played).
+const MUST_SCORE_AFTER = 40 * 60e3;
+function mustScore(db, st) {
+  if (!st || (st.role !== 'captain' && st.role !== 'rep')) return null;
+  const t = today(), from = addDays(t, -2), now = Date.now();
+  return db.games.filter((g) => g.era === 'four-team' && (g.home === st.team.id || g.away === st.team.id) && g.date && g.date >= from && g.date <= t
+    && g.status !== 'final' && g.status !== 'postponed' && !g.lockAt && !(g.unplayed && g.unplayed.open) && kickoffTs(g) + MUST_SCORE_AFTER <= now)
+    .sort((a, b) => kickoffTs(a) - kickoffTs(b))[0] || null;
+}
+function mustScorePop(db, g) {
+  const a = db.teams[g.home], b = db.teams[g.away];
+  return `<div class="mpop must-score" id="mustScore" role="dialog" aria-modal="true" aria-labelledby="mustT"><div class="mpop-box">
+  <h2 id="mustT">Score your game first</h2>
+  <p><b>${logo(a, 20)} ${esc(a.name)} vs ${logo(b, 20)} ${esc(b.name)}</b><br><span class="muted">${esc(shortDate(g.date))} · ${esc(time12(g.time))}</span></p>
+  <p>As a captain or rep you have to post the score before you can use the site. It takes a minute: tap who scored and post.</p>
+  <a class="btn" href="/team/score/${esc(g.id)}">Score it now</a>
+  <form method="post" action="/team/score/${esc(g.id)}/unplayed" onsubmit="return confirm('Tell the commissioner this game was not played?')" style="margin-top:12px"><button class="btn ghost sm">This game wasn't played</button></form>
+</div></div><script>document.documentElement.classList.add('disc-on')</script>`;
 }
 const countdown = (g) => (g.status === 'scheduled' && kickoffTs(g) > Date.now() ? `<div class="cd" data-ts="${kickoffTs(g)}"><div><b>–</b><small>days</small></div><div><b>–</b><small>hrs</small></div><div><b>–</b><small>min</small></div><div><b>–</b><small>sec</small></div></div>` : '');
 const countdownScript = `<script>(()=>{const els=document.querySelectorAll('.cd');if(!els.length)return;const tick=()=>els.forEach(el=>{let s=Math.max(0,Math.floor((+el.dataset.ts-Date.now())/1000));const v=[Math.floor(s/86400),Math.floor(s%86400/3600),Math.floor(s%3600/60),s%60];el.querySelectorAll('b').forEach((b,i)=>b.textContent=String(v[i]).padStart(2,'0'));if(!s)el.classList.add('done')});tick();setInterval(tick,1000)})()</script>`;
@@ -3258,6 +3280,19 @@ function disputeBox(db, g, withLink = true) {
     ${d.note ? `<p class="muted">&ldquo;${esc(d.note)}&rdquo;</p>` : ''}
     <div class="row" style="gap:8px;flex-wrap:wrap">${withLink ? `<a class="btn sm" href="/admin/game/${esc(g.id)}">Open the game</a>` : ''}<form method="post" action="/admin/game/${esc(g.id)}/dispute/resolve"><button class="btn sm ghost">Mark resolved</button></form></div></div>`;
 }
+// A captain or rep said a game wasn't played (from the must-score popup). The commissioner postpones it, scores it, or dismisses
+// the report (then the teams have to score it again).
+function unplayedBox(db, g) {
+  const a = db.teams[g.home], b = db.teams[g.away], u = g.unplayed;
+  return `<div class="card dispute"><div class="card-h"><h2>${icon('clock')} Reported as not played</h2><span class="muted sm">${esc(disputeWhen(u.at))}</span></div>
+    <p><b>${esc(a?.abbr)} vs ${esc(b?.abbr)}</b> · ${esc(shortDate(g.date))} · reported by @${esc(u.by)}. Postpone it or enter the score on the game, or dismiss this if it was played (the teams then have to score it).</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn sm" href="/admin/game/${esc(g.id)}">Open the game</a><form method="post" action="/admin/game/${esc(g.id)}/unplayed/dismiss"><button class="btn sm ghost">Dismiss</button></form></div></div>`;
+}
+app.post('/admin/game/:id/unplayed/dismiss', requireAdmin, async (req, res) => {
+  const db = load(), g = db.games.find((x) => x.id === req.params.id);
+  if (g && g.unplayed && g.unplayed.open) { g.unplayed.open = false; g.unplayed.dismissedAt = new Date().toISOString(); await save(); }
+  res.redirect('/admin?saved=1');
+});
 app.post('/admin/game/:id/dispute/resolve', requireAdmin, async (req, res) => {
   const db = load(), g = db.games.find((x) => x.id === req.params.id);
   if (g && g.dispute && g.dispute.open) { g.dispute.open = false; g.dispute.resolvedAt = new Date().toISOString(); await save(); }
@@ -3276,7 +3311,7 @@ app.get('/admin', requireAdmin, (req, res) => {
   const focusCard = focus ? `<a class="card admin-focus" href="/admin/game/${focus.id}" style="--a:${esc(fa.color)};--b:${esc(fb.color)}">
       <div><span class="kicker">${focus.date === t ? 'Today' : focus.date < t ? 'Needs a result' : 'Up next'}</span><b>${logo(fa, 34)} ${esc(fa.name)} <i>vs</i> ${esc(fb.name)} ${logo(fb, 34)}</b><small>${esc(longDate(focus.date))} · ${time12(focus.time)}${gameLabel(db, focus) ? ' · ' + esc(gameLabel(db, focus)) : ''}</small></div>
       <span class="btn">${isFinal(focus) ? 'Edit box score' : 'Enter result'} ${icon('arrow')}</span></a>` : '';
-  const disputes = db.games.filter((g) => g.dispute && g.dispute.open).map((g) => disputeBox(db, g)).join('');
+  const disputes = db.games.filter((g) => g.dispute && g.dispute.open).map((g) => disputeBox(db, g)).join('') + db.games.filter((g) => g.unplayed && g.unplayed.open && g.status !== 'postponed' && g.status !== 'final').map((g) => unplayedBox(db, g)).join('');
   res.send(layout(req, 'Admin', pageHead('Admin', 'Manage Games') + `<div class="wrap">${adminNav('/admin')}${savedMsg(req)}${disputes}${focusCard}
     <p class="muted">${all ? '<a href="/admin">Show only ±2 weeks</a>' : 'Showing games within 2 weeks of today · <a href="/admin?show=all">Show all</a>'}</p>
     <div class="card"><div class="scroll"><table class="tbl admin"><thead><tr><th class="l">Date</th><th class="l">Matchup</th><th>Type</th><th>Status</th><th>Score</th><th></th></tr></thead><tbody>

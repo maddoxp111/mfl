@@ -1215,6 +1215,16 @@ const UPDATES = [
       'Liam Bair is a helper for M&M.',
     ],
   },
+  {
+    n: 113,
+    date: '2026-12-07',
+    title: 'Captains and reps must score their games',
+    items: [
+      'Once your team\'s game has been going for 40 minutes, captains and reps see a popup on every page until the score is posted. Tap Score it now, tap who scored, and post.',
+      'It goes away for everyone on both teams as soon as either team posts the score.',
+      'If the game didn\'t happen, tap This game wasn\'t played and the commissioner is told.',
+    ],
+  },
 ];
 
 const latest = () => UPDATES.reduce((a, u) => (!a || u.n > a.n ? u : a), null);

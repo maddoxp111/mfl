@@ -36,7 +36,7 @@ module.exports = function (app, h) {
 
   // ---------- page shell ----------
   const TABS = [['/team', 'Overview'], ['/team/today', "Who's playing"], ['/team/score', 'Score games'], ['/team/trades', 'Trades'], ['/team/manage', 'Manage team'], ['/team/depth', 'Depth chart'], ['/team/schedule', 'Schedule'], ['/team/help', 'How it works']];
-  const MSGS = { saved: 'Saved ✓', sent: 'Trade offer sent ✓', accepted: 'Accepted ✓', done: 'Trade done. The players and plays have moved ✓', rejected: 'Offer rejected.', cancelled: 'Offer cancelled.', countered: 'Counter-offer sent ✓', disputed: 'Flagged. The commissioner will look at it.', rep: 'Your new rep is set ✓', signed: 'Player signed ✓', released: 'Player released ✓' };
+  const MSGS = { saved: 'Saved ✓', sent: 'Trade offer sent ✓', accepted: 'Accepted ✓', done: 'Trade done. The players and plays have moved ✓', rejected: 'Offer rejected.', cancelled: 'Offer cancelled.', countered: 'Counter-offer sent ✓', disputed: 'Flagged. The commissioner will look at it.', unplayed: 'Thanks. The commissioner has been told the game was not played.', rep: 'Your new rep is set ✓', signed: 'Player signed ✓', released: 'Player released ✓' };
   const toast = (req) => (MSGS[req.query.msg] ? `<div class="toast">${esc(MSGS[req.query.msg])}</div>` : '') + (req.query.err ? `<div class="toast bad">${esc(String(req.query.err).slice(0, 300))}</div>` : '');
   function page(req, c, title, sub, body, tab) {
     const rep = c.team.needsRep ? `<div class="card"><p><b>${esc(c.team.name)} needs a new rep.</b> ${c.role === 'captain' ? `Name one now: <a href="/team/manage#rep">Manage team</a>. Until you do, the team can't accept trades.` : 'Your captain has to name one.'}</p></div>` : '';
@@ -268,6 +268,16 @@ module.exports = function (app, h) {
     g.dispute = { open: true, by: c.name, team: c.team.id, at: nowIso(), note: String(req.body.note || '').trim().slice(0, 200) };
     await save();
     res.redirect(`/team/score/${g.id}?msg=disputed`);
+  }));
+
+  // A captain or rep tells the commissioner the game wasn't played (from the must-score popup); lifts the popup for this game.
+  app.post('/team/score/:id/unplayed', safe(async (req, res) => {
+    const c = ctx(req, res); if (!c) return;
+    const g = myGame(c.db, c, req.params.id);
+    if (!g || g.lockAt || g.status === 'final') return back(res, '/team/score', 'err', 'That game has a score already.');
+    g.unplayed = { open: true, by: c.name, team: c.team.id, at: nowIso() };
+    await save();
+    res.redirect('/team?msg=unplayed');
   }));
 
   // ---------- who's playing: the captain or rep marks who can't play, before picks lock ----------
