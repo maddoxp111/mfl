@@ -4207,25 +4207,26 @@ app.get('/admin/roles', requireAdmin, (req, res) => {
   res.send(layout(req, 'Captains & reps', pageHead('Admin', 'Captains & reps', 'Link accounts to a team: one captain and one rep each. Both can score games and propose trades; only a captain accepts a trade and runs the team (name, logo, colors, signings).') + `<div class="wrap">${adminNav('/admin/roles')}${savedMsg(req)}
     ${req.query.err ? `<p class="err">${esc(req.query.err)}</p>` : ''}
     <div class="fgrid2">${teams.map((t) => `<div class="card"><div class="card-h"><h2>${logo(t, 24)} ${esc(t.name)}</h2></div>
-      ${roleCol(t, 'captains', 'Captain', nameOf(t, t.captainPid))}${roleCol(t, 'reps', 'Rep', nameOf(t, t.repPid))}
-      ${full(t, 'captains') && full(t, 'reps') ? '<p class="muted sm">Both seats are filled. Remove one to put someone else in.</p>' : `<form method="post" action="/admin/roles/add" class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><input type="hidden" name="team" value="${esc(t.id)}"><input name="name" placeholder="username" required pattern="[A-Za-z0-9_]+"><select name="role">${full(t, 'captains') ? '' : '<option value="captain">Captain</option>'}${full(t, 'reps') ? '' : '<option value="rep">Rep</option>'}</select><button class="btn sm">Add</button></form>`}
+      ${roleCol(t, 'captains', 'Captain', nameOf(t, t.captainPid))}${roleCol(t, 'reps', 'Rep', nameOf(t, t.repPid))}${(t.helpers || []).length ? roleCol(t, 'helpers', 'Helpers', 'rep access, no seat') : ''}
+      ${`<form method="post" action="/admin/roles/add" class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><input type="hidden" name="team" value="${esc(t.id)}"><input name="name" placeholder="username" required pattern="[A-Za-z0-9_]+"><select name="role">${full(t, 'captains') ? '' : '<option value="captain">Captain</option>'}${full(t, 'reps') ? '' : '<option value="rep">Rep</option>'}<option value="helper">Helper (rep access, no seat)</option></select><button class="btn sm">Add</button></form>`}
     </div>`).join('')}</div>
-    <p class="muted sm">The account must already exist (the person signs up first). Usernames are case-insensitive. An account helps run one team only, and a team has one captain and one rep.</p>
+    <p class="muted sm">The account must already exist (the person signs up first). Usernames are case-insensitive. An account helps run one team only, and a team has one captain and one rep. A helper gets the same team panel access as the rep (scoring, who's playing, trade offers, depth chart) without taking the rep seat; a team can have any number.</p>
   </div>`, { ticker: false }));
 });
 app.post('/admin/roles/add', requireAdmin, async (req, res) => {
   const db = load();
   const t = L.liveTeams(db).find((x) => x.id === req.body.team);
   const name = lc(req.body.name);
-  const role = req.body.role === 'rep' ? 'reps' : 'captains';
+  const role = { rep: 'reps', helper: 'helpers' }[req.body.role] || 'captains';
   const err = (m) => res.redirect('/admin/roles?err=' + encodeURIComponent(m));
   if (!t || !name) return err('Pick a team and a username.');
   if (!(await getDoc(userKey(name), { fresh: true }))) return err(`No account @${name}. They need to sign up first.`);
   const other = TR.staffOf(db, name);
   if (other && other.team.id !== t.id) return err(`@${name} already helps run ${other.team.name}. Remove that first.`);
-  if ((t.captains || []).some((n) => lc(n) === name) || (t.reps || []).some((n) => lc(n) === name)) return err(`@${name} already has a seat on ${t.name}.`);
-  if ((t[role] || []).length >= 1) return err(`${t.name} already has a ${role === 'reps' ? 'rep' : 'captain'}. Remove them first.`);
-  t[role] = [name];
+  if (TR.isStaffOf(t, name)) return err(`@${name} already helps run ${t.name}.`);
+  if (role === 'helpers') t.helpers = [...(t.helpers || []), name];
+  else if ((t[role] || []).length >= 1) return err(`${t.name} already has a ${role === 'reps' ? 'rep' : 'captain'}. Remove them first.`);
+  else t[role] = [name];
   await save();
   res.redirect('/admin/roles?saved=1');
 });
@@ -4233,7 +4234,7 @@ app.post('/admin/roles/remove', requireAdmin, async (req, res) => {
   const db = load();
   const t = db.teams[req.body.team];
   const name = lc(req.body.name);
-  if (t) { t.captains = (t.captains || []).filter((n) => lc(n) !== name); t.reps = (t.reps || []).filter((n) => lc(n) !== name); await save(); }
+  if (t) { t.captains = (t.captains || []).filter((n) => lc(n) !== name); t.reps = (t.reps || []).filter((n) => lc(n) !== name); t.helpers = (t.helpers || []).filter((n) => lc(n) !== name); await save(); }
   res.redirect('/admin/roles?saved=1');
 });
 
@@ -4653,6 +4654,22 @@ async function undoWeek1bOnce(db) {
 // every launch pack opened is refunded and its cards come off, with their sales, trades, open trade offers and Lineup slots.
 // Kept in reverts/gta1/<name>. Runs once: the marker is saved before anything changes.
 const GTA1_UNDO = { types: new Set(['gta-strip', 'gta-marina', 'gta-helipad', 'gta-supercar', 'gta-boxart']), since: '2026-11-15T00:00:00.000Z', card: /:set-gta-(base|silver|gold|prism|black|one)$/ };
+// Dec 7, 2026: the commissioner gave Liam Bair (M&M) team panel access at the rep's level, as a helper (not the rep).
+// Finds his account by the player it is linked to (else @liamb). Runs once.
+async function liamHelperOnce(db) {
+  db.fixes = db.fixes || {};
+  if (db.fixes.liamHelper) return;
+  try {
+    const t = db.teams.mm, users = await listDocs('users/');
+    const linked = users.filter((u) => u && u.name && u.player && u.player.pid === 'liam-bair');
+    const u = linked.length === 1 ? linked[0] : users.find((x) => x && lc(x.name) === 'liamb');
+    const name = u ? lc(u.name) : null;
+    if (t && name && !TR.staffOf(db, name)) t.helpers = [...(t.helpers || []), name];
+    db.fixes.liamHelper = { at: new Date().toISOString(), user: name, linked: linked.map((x) => lc(x.name)) };
+    await save();
+    console.log('liam helper', JSON.stringify(db.fixes.liamHelper));
+  } catch (e) { console.error('liamHelperOnce', e); }
+}
 async function undoGta1Once(db) {
   db.fixes = db.fixes || {};
   if (db.fixes.undoGta1) return;
@@ -4946,7 +4963,7 @@ if (process.env.MFL_FOURTEST) {
 }
 
 if (require.main === module && !process.env.MFL_FOURTEST) {
-  refresh().then(async (db) => { const sq = squarePedonLogo(db), a = shrinkLogos(db) || sq, b = degambleAI(db), c = fixNames(db), d = voidNov6(db), e = schoolDays(db); if (a || b || c || d || e) await save(); await revertGiftsOnce(db); await revertArcadeOnce(db); await revertLateOnce(db); await undoPacksOnce(db); await undoWeek1Once(db); await undoWeek1bOnce(db); await undoGta1Once(db); await launchFourOnce(); }).catch((e) => console.error(e));
+  refresh().then(async (db) => { const sq = squarePedonLogo(db), a = shrinkLogos(db) || sq, b = degambleAI(db), c = fixNames(db), d = voidNov6(db), e = schoolDays(db); if (a || b || c || d || e) await save(); await revertGiftsOnce(db); await revertArcadeOnce(db); await revertLateOnce(db); await undoPacksOnce(db); await undoWeek1Once(db); await undoWeek1bOnce(db); await undoGta1Once(db); await launchFourOnce(); await liamHelperOnce(db); }).catch((e) => console.error(e));
   versusApi.attach(app.listen(PORT, () => console.log(`MFL running on :${PORT}`)));
   scheduleAI(15000); // catch up on anything that changed while the server was down
   tts.startAuto(load); // make any missing voice clips now and every 6 hours

@@ -1206,6 +1206,15 @@ const UPDATES = [
       'First TD, Team scores first, Last TD and Scores first AND wins picks are gone, since nobody tracks who scored first. Any of these placed on games this season are refunded.',
     ],
   },
+  {
+    n: 112,
+    date: '2026-12-07',
+    title: 'Team helpers',
+    items: [
+      'A team can now have helpers: people who can use My team just like the rep (score games, mark who\'s playing, propose trades, set the depth chart) without being the rep.',
+      'Liam Bair is a helper for M&M.',
+    ],
+  },
 ];
 
 const latest = () => UPDATES.reduce((a, u) => (!a || u.n > a.n ? u : a), null);

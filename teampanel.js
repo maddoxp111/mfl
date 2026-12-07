@@ -40,7 +40,7 @@ module.exports = function (app, h) {
   const toast = (req) => (MSGS[req.query.msg] ? `<div class="toast">${esc(MSGS[req.query.msg])}</div>` : '') + (req.query.err ? `<div class="toast bad">${esc(String(req.query.err).slice(0, 300))}</div>` : '');
   function page(req, c, title, sub, body, tab) {
     const rep = c.team.needsRep ? `<div class="card"><p><b>${esc(c.team.name)} needs a new rep.</b> ${c.role === 'captain' ? `Name one now: <a href="/team/manage#rep">Manage team</a>. Until you do, the team can't accept trades.` : 'Your captain has to name one.'}</p></div>` : '';
-    return layout(req, title, pageHead(`${c.team.name} · ${c.role === 'captain' ? 'Captain' : 'Rep'}`, title, sub) + `<div class="wrap"><div class="seg sec-nav">${TABS.map(([hr, n]) => `<a class="${tab === hr ? 'on' : ''}" href="${hr}">${n}</a>`).join('')}</div>${toast(req)}${rep}${body}</div>`, { ticker: false });
+    return layout(req, title, pageHead(`${c.team.name} · ${{ captain: 'Captain', rep: 'Rep' }[c.role] || 'Helper'}`, title, sub) + `<div class="wrap"><div class="seg sec-nav">${TABS.map(([hr, n]) => `<a class="${tab === hr ? 'on' : ''}" href="${hr}">${n}</a>`).join('')}</div>${toast(req)}${rep}${body}</div>`, { ticker: false });
   }
   // The signed-in captain or rep, or a redirect / 403 page (returns null).
   function ctx(req, res) {
@@ -66,7 +66,7 @@ module.exports = function (app, h) {
     const waiting = offers.filter((o) => !o.accepts[t.id]);
     const left = playsLeft(db, t.id), gr = grantedPlays(t);
     const game = (g) => { const o = db.teams[g.home === t.id ? g.away : g.home]; return `<a class="score-g" href="/team/score/${esc(g.id)}"><span class="sg-d">${esc(shortDate(g.date))}<small>${esc(time12(g.time))}</small></span><span class="sg-m">${g.home === t.id ? 'vs' : 'at'} ${esc(o.name)}<small>${esc(L.fieldName(g))}</small></span><span class="sg-r">${statusBadge(g)}</span><span class="btn sm">Score</span></a>`; };
-    res.send(page(req, c, 'My team', `You are the ${c.role} of the ${esc(t.name)}.`, `
+    res.send(page(req, c, 'My team', c.role === 'helper' ? `You help run the ${esc(t.name)}, with the same access as the rep.` : `You are the ${c.role} of the ${esc(t.name)}.`, `
       <div class="card"><div class="card-h"><h2>${logo(t, 26)} ${esc(t.name)}</h2><a class="btn sm ghost" href="/teams/${esc(t.id)}">Public page ${icon('arrow')}</a></div>
         <p>Captain: <b>${esc(nameOf(t, t.captainPid) || t.captain || '–')}</b> · Rep: <b>${esc(nameOf(t, t.repPid) || '–')}</b> · ${t.roster.length} players (${MIN_ROSTER} to ${MAX_ROSTER})${gr.first || gr.last ? ` · ${Math.max(0, left.first)} first and ${Math.max(0, left.last)} last plays left` : ''}</p></div>
       ${toScore.length ? `<div class="card score-list"><div class="card-h"><h2>Games to score</h2></div>${toScore.map(game).join('')}</div>` : ''}
@@ -776,7 +776,7 @@ module.exports = function (app, h) {
   // ---------- depth chart ----------
   app.get('/team/depth', safe((req, res) => {
     const c = ctx(req, res); if (!c) return;
-    const { team: t } = c, d = t.depth || {}, isCap = c.role === 'captain' || c.role === 'rep'; // captains and reps both set the depth chart
+    const { team: t } = c, d = t.depth || {}, isCap = true; // captains, reps and helpers all set the depth chart
     const sel = (key, i) => `<select name="d_${key}_${i}" ${isCap ? '' : 'disabled'}><option value="">${i === 0 ? 'Starter' : 'Backup ' + i}</option>${t.roster.map((p) => `<option value="${esc(p.id)}" ${(d[key] || [])[i] === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`;
     res.send(page(req, c, 'Depth chart', `Who plays where. ${isCap ? 'It shows on your team page.' : 'Only your captain can change it.'}`, `
       ${isCap ? `<form method="post" action="/team/depth" class="card form"><div class="depth-grid edit">${POS.map(([k, n]) => `<div class="depth-pos"><small>${esc(n)}</small>${[0, 1, 2].map((i) => sel(k, i)).join('')}</div>`).join('')}</div>
