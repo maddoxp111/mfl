@@ -1222,7 +1222,7 @@ const UPDATES = [
     items: [
       'Once your team\'s game has been going for 40 minutes, captains and reps see a popup on every page until the score is posted. Tap Score it now, tap who scored, and post.',
       'It goes away for everyone on both teams as soon as either team posts the score.',
-      'If the game didn\'t happen, tap This game wasn\'t played and the commissioner is told.',
+      'If the game didn\'t happen, open Score it now and tap Game wasn\'t played at the bottom of the score sheet; the commissioner is told.',
     ],
   },
 ];

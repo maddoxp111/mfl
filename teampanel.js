@@ -234,10 +234,13 @@ module.exports = function (app, h) {
     const dispute = g.dispute && g.dispute.open
       ? `<div class="card dispute"><p><b>Disputed</b> by @${esc(g.dispute.by)} ${esc(when(g.dispute.at))}. The commissioner will look at it.${g.dispute.note ? ` &ldquo;${esc(g.dispute.note)}&rdquo;` : ''}</p></div>`
       : canDispute ? `<details class="card qs-disp"><summary><h2>Think the other team got it wrong?</h2>${icon('chev')}</summary><form method="post" action="/team/score/${esc(g.id)}/dispute" class="form"><label class="wide">What is wrong (optional)<input name="note" maxlength="200" placeholder="e.g. we only scored 2 TDs"></label><div class="actions"><button class="btn ghost danger" onclick="return confirm('Flag this score as disputed? The commissioner will be told.')">Flag as disputed</button></div></form><p class="muted sm">Or just fix it above while the hour is open.</p></details>` : '';
+    const unplayed = !st.open || g.lockAt || g.status === 'final' ? ''
+      : g.unplayed && g.unplayed.open ? `<div class="card"><p class="muted sm">Reported as not played by @${esc(g.unplayed.by)} ${esc(when(g.unplayed.at))}. The commissioner will look at it. If it was played after all, just score it above.</p></div>`
+      : `<details class="card qs-card qs-more"><summary><h2>Game wasn't played?</h2>${icon('chev')}</summary><form method="post" action="/team/score/${esc(g.id)}/unplayed" onsubmit="return confirm('Tell the commissioner this game was not played?')"><p class="muted sm">If the game was postponed or cancelled, tell the commissioner here instead of posting a score.</p><button class="btn ghost sm">This game wasn't played</button></form></details>`;
     const log = (g.scoreLog || []).length ? `<details class="card qs-card qs-more"><summary><h2>Save history</h2><span class="muted sm">${g.scoreLog.length}</span>${icon('chev')}</summary><ul class="score-log">${g.scoreLog.slice(-8).reverse().map((e) => `<li><b>${esc(e.after.score)}</b> · ${esc(e.after.status)} · ${e.after.plays} plays <small class="muted">@${esc(e.by)} ${esc(when(e.at))}</small></li>`).join('')}</ul></details>` : '';
     const result = `<div class="card"><div class="card-h"><h2>Result</h2></div><p><b>${esc(a.name)} ${g.homeScore ?? '–'}</b> · <b>${esc(b.name)} ${g.awayScore ?? '–'}</b> ${statusBadge(g)}</p><p><a href="/games/${esc(g.id)}">Box score ${icon('arrow')}</a></p></div>`;
     return page(req, c, `${a.abbr} vs ${b.abbr}`, `${esc(shortDate(g.date))} · ${esc(time12(g.time))} · ${esc(L.fieldName(g))} · <a href="/team/score?all=1">All games</a>`,
-      `${extra}${info}${dispute.startsWith('<div') ? dispute : ''}${st.open ? quickForm(db, g, c) : result}${dispute.startsWith('<details') ? dispute : ''}${log}`, '/team/score');
+      `${extra}${info}${dispute.startsWith('<div') ? dispute : ''}${st.open ? quickForm(db, g, c) : result}${dispute.startsWith('<details') ? dispute : ''}${unplayed}${log}`, '/team/score');
   }
   app.get('/team/score/:id', safe((req, res) => {
     const c = ctx(req, res); if (!c) return;
@@ -270,7 +273,7 @@ module.exports = function (app, h) {
     res.redirect(`/team/score/${g.id}?msg=disputed`);
   }));
 
-  // A captain or rep tells the commissioner the game wasn't played (from the must-score popup); lifts the popup for this game.
+  // A captain or rep tells the commissioner the game wasn't played (from the score page); lifts the popup for this game.
   app.post('/team/score/:id/unplayed', safe(async (req, res) => {
     const c = ctx(req, res); if (!c) return;
     const g = myGame(c.db, c, req.params.id);

@@ -680,7 +680,6 @@ function mustScorePop(db, g) {
   <p><b>${logo(a, 20)} ${esc(a.name)} vs ${logo(b, 20)} ${esc(b.name)}</b><br><span class="muted">${esc(shortDate(g.date))} · ${esc(time12(g.time))}</span></p>
   <p>As a captain or rep you have to post the score before you can use the site. It takes a minute: tap who scored and post.</p>
   <a class="btn" href="/team/score/${esc(g.id)}">Score it now</a>
-  <form method="post" action="/team/score/${esc(g.id)}/unplayed" onsubmit="return confirm('Tell the commissioner this game was not played?')" style="margin-top:12px"><button class="btn ghost sm">This game wasn't played</button></form>
 </div></div><script>document.documentElement.classList.add('disc-on')</script>`;
 }
 const countdown = (g) => (g.status === 'scheduled' && kickoffTs(g) > Date.now() ? `<div class="cd" data-ts="${kickoffTs(g)}"><div><b>–</b><small>days</small></div><div><b>–</b><small>hrs</small></div><div><b>–</b><small>min</small></div><div><b>–</b><small>sec</small></div></div>` : '');
@@ -3280,7 +3279,7 @@ function disputeBox(db, g, withLink = true) {
     ${d.note ? `<p class="muted">&ldquo;${esc(d.note)}&rdquo;</p>` : ''}
     <div class="row" style="gap:8px;flex-wrap:wrap">${withLink ? `<a class="btn sm" href="/admin/game/${esc(g.id)}">Open the game</a>` : ''}<form method="post" action="/admin/game/${esc(g.id)}/dispute/resolve"><button class="btn sm ghost">Mark resolved</button></form></div></div>`;
 }
-// A captain or rep said a game wasn't played (from the must-score popup). The commissioner postpones it, scores it, or dismisses
+// A captain or rep said a game wasn't played (from the score page). The commissioner postpones it, scores it, or dismisses
 // the report (then the teams have to score it again).
 function unplayedBox(db, g) {
   const a = db.teams[g.home], b = db.teams[g.away], u = g.unplayed;
