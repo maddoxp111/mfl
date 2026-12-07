@@ -252,11 +252,8 @@ function allMarkets(db, g) {
   }
   add('Exact margin', 'tie', 'Game ends in a tie', P((s) => s.a === s.b), { family: 'win' });
   for (const t of [A, B]) {
-    const [me, op, F] = side(t);
-    add('Specials', `first:${t.id}`, `${t.name} score first`, P((s) => s.first === F), { team: t.id });
-    add('Specials', `last:${t.id}`, `${t.name} score the last TD`, P((s) => s.last === F), { team: t.id });
+    const [me, op] = side(t);
     add('Specials', `so:${t.id}`, `${t.name} win with a shutout`, P((s) => s[me] > 0 && s[op] === 0), { team: t.id, family: 'win' });
-    add('Specials', `fl:${t.id}`, `${t.name} score first AND win`, P((s) => s.first === F && s[me] > s[op]), { team: t.id, family: 'win' });
   }
   for (const k of [7, 14]) add('Specials', `both:${k}`, `Both teams score ${k}+`, P((s) => s.a >= k && s.b >= k));
   // 2-point conversions: a TD may go for two (good = 8 points). Each TD in a simulated game makes it with the league's rate.
@@ -270,8 +267,6 @@ function allMarkets(db, g) {
   // Player props, from each player's share of their team's plays (with a prior so new players get a price).
   for (const t of [A, B]) {
     const h = t.id === A.id ? hA : hB, lam = t.id === A.id ? lA : lB, ti = t.id === A.id ? iA : iB;
-    const [, , F] = side(t);
-    const pFirstTeam = P((s) => s.first === F);
     const passFrac = (h.pass + 0.7 * PRIOR_GAMES) / (h.td + PRIOR_GAMES);
     // Each player's share of the team's TDs / passes / picks: stats-based, then
     // scaled by their tendency and re-normalized so the team total stays the same.
@@ -290,7 +285,6 @@ function allMarkets(db, g) {
       add('Touchdown scorers', `ptd:${t.id}:${pl.id}`, `${pl.name} scores a TD`, atLeast(x, 1), o);
       add('Touchdown scorers', `p2td:${t.id}:${pl.id}`, `${pl.name} scores 2+ TDs`, atLeast(x, 2), o);
       add('Touchdown scorers', `p3td:${t.id}:${pl.id}`, `${pl.name} scores 3+ TDs (hat trick)`, atLeast(x, 3), o);
-      add('Touchdown scorers', `pfirst:${t.id}:${pl.id}`, `${pl.name} scores the first TD`, pFirstTeam * sTd[pl.id], o);
       add('TD passes', `ppass:${t.id}:${pl.id}`, `${pl.name} throws a TD pass`, atLeast(y, 1), o);
       add('TD passes', `p2pass:${t.id}:${pl.id}`, `${pl.name} throws 2+ TD passes`, atLeast(y, 2), o);
       add('TD passes', `pdual:${t.id}:${pl.id}`, `${pl.name} scores AND throws a TD`, atLeast(x, 1) * atLeast(y, 1), o);
@@ -308,6 +302,7 @@ function allMarkets(db, g) {
 // Results are worked out live from the current game data, so fixing a score
 // in admin automatically re-settles every bet on that game.
 // Players the commissioner marked as out for a game ("team|playerId").
+const ORDER_PICKS = new Set(['first', 'last', 'fl', 'pfirst']);
 const isOut = (g, team, pid) => !!g && (g.out || []).includes(team + '|' + pid);
 function legResult(db, leg) {
   const g = db.games.find((x) => x.id === leg.game);
@@ -317,6 +312,9 @@ function legResult(db, leg) {
   // Player picks on someone who didn't play are cancelled: refunded as a single,
   // dropped from a combo (which is then paid on the picks that are left).
   if (type.startsWith('p') && isOut(g, a, b)) return 'void';
+  // Picks that need the order of the touchdowns (first TD, scores first, last TD, scores first AND win) are no longer offered:
+  // the teams don't track who scored first. Any left on a game of the 4-team league are refunded.
+  if (ORDER_PICKS.has(type) && g.era === 'four-team') return 'void';
   if (!isFinal(g)) return 'pending';
   const score = (t) => (g.home === t ? g.homeScore : g.awayScore);
   const opp = (t) => (g.home === t ? g.awayScore : g.homeScore);

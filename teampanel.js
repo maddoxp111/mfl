@@ -21,7 +21,7 @@ const POS = [['QB', 'Quarterback'], ['RB', 'Running back'], ['WR', 'Wide receive
 
 module.exports = function (app, h) {
   const { load, save, esc, icon, layout, pageHead, currentUser, logo, avatar, today, TZ, requireAdmin, shortDate, time12, gameForm, readGame,
-    statusBadge, gameLabel, slug, playsLeft, grantedPlays, intIn, tagName, playerUrl, shrinkLogos, LOGO_UPLOAD_SCRIPT, listDocs, pk } = h;
+    statusBadge, gameLabel, slug, playsLeft, grantedPlays, intIn, tagName, playerUrl, shrinkLogos, LOGO_UPLOAD_SCRIPT, listDocs, pk, STATS, PENALTIES } = h;
   const arr = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
   const lc = TR.lc;
   const nowIso = () => new Date().toISOString();
@@ -97,6 +97,8 @@ module.exports = function (app, h) {
     const c = ctx(req, res); if (!c) return;
     const { db, team: t } = c, td = today();
     const games = db.games.filter((g) => g.era === 'four-team' && (g.home === t.id || g.away === t.id) && g.status !== 'postponed' && g.date && g.date >= L.addDay(td, -21) && g.date <= L.addDay(td, 7)).sort((a, b) => a.date.localeCompare(b.date));
+    const now = games.filter((g) => g.date === td && scoreState(g).open && !g.lockAt); // today's game, not posted yet: open it straight away
+    if (now.length === 1 && req.query.all == null && !req.query.err) return res.redirect(`/team/score/${now[0].id}`);
     const row = (g) => {
       const st = scoreState(g), o = db.teams[g.home === t.id ? g.away : g.home];
       const act = st.open ? `${g.lockAt ? `Edit · ${minutes(st.left)} min left` : 'Score'}` : st.locked ? 'Locked' : 'Not yet';
@@ -107,19 +109,135 @@ module.exports = function (app, h) {
       <div class="card"><p class="muted sm">The first save starts a one-hour window: until it ends, the captain and rep of both teams can edit the score. After that only the commissioner can. Picks and coins on a game wait until its window ends. If you think the score is wrong, open the game and flag it as disputed.</p></div>`, '/team/score'));
   }));
 
+  // ---------- the quick score sheet (phone first) ----------
+  // Tap a player to add his touchdown: the score adds itself up (7 a TD, 8 with a good 2-point try, 6 with a missed one), then one
+  // button posts it. Interceptions the same way; other plays and who didn't play are optional. The order of plays isn't asked
+  // for. Posts the same fields as the admin game editor, so readGame (server.js) reads it.
+  const OTHER = () => Object.entries(STATS).map(([k, st]) => [k, st.label, st.who]);
+  function nameSel(tm, name, cur, first, extraCls = '') {
+    const names = tm.roster.map((p) => p.name), extra = cur && !names.some((n) => n.toLowerCase() === cur.toLowerCase()) ? [cur] : [];
+    return `<select name="${name}" class="qs-sel ${extraCls}">${first ? `<option value="">${esc(first)}</option>` : ''}${[...names, ...extra].map((n) => `<option value="${esc(n)}" ${cur && n.toLowerCase() === cur.toLowerCase() ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+  }
+  function qsRow(db, g, e) {
+    const tm = db.teams[e.team], opp = db.teams[e.team === g.home ? g.away : g.home], type = e.type;
+    const p = tm.roster.find((x) => x.name.toLowerCase() === String(e.player || '').toLowerCase());
+    const who = p ? `${avatar(tm, p, 34)}<b>${esc(p.name)}</b>` : `<span class="av" style="width:34px;height:34px;background:var(--card2)">?</span><b>${esc(e.player || 'Not sure who')}</b>`;
+    const hid = (n, v) => `<input type="hidden" name="${n}" value="${esc(v || '')}">`;
+    const st = STATS[type];
+    let extra = '', two = hid('ev_two', '') + hid('ev_twoby', '') + hid('ev_twopass', '');
+    if (type === 'TD') {
+      extra = `<label class="qs-f"><span>Thrown by</span>${nameSel(tm, 'ev_passer', e.passer, 'Run (no pass)')}</label>`;
+      const tv = e.two === 'good' || e.two === 'fail' ? e.two : '';
+      two = `<div class="qs-two" role="group" aria-label="2-point try">${[['', '7', 'No try'], ['good', '8', '2 good'], ['fail', '6', '2 missed']].map(([v, pts, n]) => `<button type="button" class="${v === tv ? 'on' : ''}" data-two="${v}"><b>${pts}</b>${n}</button>`).join('')}</div>${hid('ev_two', tv)}
+        <div class="qs-2by" ${tv === 'good' ? '' : 'hidden'}><label class="qs-f"><span>2 pts by</span>${nameSel(tm, 'ev_twoby', e.twoBy, 'Not sure')}</label><label class="qs-f"><span>2 pts thrown by</span>${nameSel(tm, 'ev_twopass', e.twoPasser, 'Run (no pass)')}</label></div>`;
+    } else if (type === 'INT') extra = `<label class="qs-f"><span>Thrown by</span>${nameSel(opp, 'ev_passer', e.passer, 'Not sure')}</label>`;
+    else if (st && st.by) extra = `<label class="qs-f"><span>${esc(st.by.replace(' (optional)', ''))}</span>${nameSel(st.side === 'same' ? tm : opp, 'ev_passer', e.passer, 'Not sure')}</label>`;
+    else extra = hid('ev_passer', e.passer);
+    const pen = type === 'PEN' ? `<label class="qs-f"><span>Penalty</span><select name="ev_pen" class="qs-sel">${Object.entries(PENALTIES).map(([k, n]) => `<option value="${k}" ${(e.pen || 'PI') === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : hid('ev_pen', '');
+    const note = type === 'CATCH' || type === 'PLAY' ? `<label class="qs-f wide"><span>What happened? (optional)</span><input name="ev_note" class="qs-in" maxlength="200" value="${esc(e.note)}" placeholder="${type === 'CATCH' ? 'e.g. one-handed in traffic' : 'e.g. blocked the throw at the line'}"></label>` : hid('ev_note', e.note || (e.player || e.tpl ? '' : 'Player not recorded'));
+    const label = type === 'TD' ? 'TD' : type === 'INT' ? 'INT' : (st ? st.label : type);
+    return `<div class="qs-row" data-type="${esc(type)}" data-team="${esc(tm.id)}" style="--c:${esc(tm.color)}">${hid('ev_type', type)}${hid('ev_team', tm.id)}${hid('ev_player', e.player)}
+      <div class="qs-rh">${who}<span class="qs-tag t-${esc(type.toLowerCase())}">${esc(label)}</span><button type="button" class="qs-x" aria-label="Remove">✕</button></div>
+      <div class="qs-rf">${extra}${pen}${two}${note}</div></div>`;
+  }
+  function quickForm(db, g, c) {
+    const A = db.teams[g.home], B = db.teams[g.away], teams = [A, B];
+    const evs = g.events || [];
+    const tdPts = (e) => (e.two === 'good' ? 8 : e.two === 'fail' ? 6 : 7);
+    const sum = (id) => evs.filter((e) => e.type === 'TD' && e.team === id).reduce((n, e) => n + tdPts(e), 0);
+    const manual = g.homeScore != null && (g.homeScore !== sum(A.id) || g.awayScore !== sum(B.id));
+    const outNow = new Set(g.out || []);
+    const grid = (t, type) => `<div class="qs-grid" data-team="${esc(t.id)}" data-type="${type}">${t.roster.map((p) => `<button type="button" class="qs-p ${outNow.has(t.id + '|' + p.id) ? 'is-out' : ''}" data-name="${esc(p.name)}" data-pid="${esc(p.id)}">${avatar(t, p, 40)}<span>${esc(p.name)}</span></button>`).join('')}<button type="button" class="qs-p qs-unk" data-name=""><span class="av" style="width:40px;height:40px;background:var(--card2)">?</span><span>Not sure</span></button></div>`;
+    const tpl = teams.flatMap((t) => ['TD', 'INT', ...Object.keys(STATS)].map((type) => `<template id="qt-${esc(t.id)}-${type}">${qsRow(db, g, { team: t.id, type, player: '', tpl: true })}</template>`)).join('');
+    const rowsOf = (t, pred) => evs.filter((e) => e.team === t.id && pred(e)).map((e) => qsRow(db, g, e)).join('');
+    const block = (t, type, title) => `<div class="qs-team" style="--c:${esc(t.color)}"><div class="qs-th">${logo(t, 26)}<b>${esc(t.name)}</b><span class="qs-cnt" data-cnt="${esc(t.id)}-${type}"></span></div>
+      <div class="qs-rows" data-rows="${esc(t.id)}-${type}">${rowsOf(t, (e) => e.type === type)}</div>
+      <details class="qs-add" ${type === 'TD' ? 'open' : ''}><summary>${icon('plus')} ${title}</summary>${grid(t, type)}</details></div>`;
+    const others = evs.filter((e) => e.type !== 'TD' && e.type !== 'INT');
+    const gr = (t) => grantedPlays(t), hasPlays = teams.some((t) => gr(t).first || gr(t).last || (g.firstUsed || {})[t.id] || (g.lastUsed || {})[t.id]);
+    const left = (t, k) => Math.max(0, playsLeft(db, t.id)[k] + (((k === 'first' ? g.firstUsed : g.lastUsed) || {})[t.id] || 0));
+    const plays = hasPlays ? `<section class="card qs-card"><div class="card-h"><h2>First &amp; last plays used</h2></div>${teams.map((t) => `<div class="qs-plays"><span>${logo(t, 22)} ${esc(t.abbr)}</span>
+        <label>First <input type="number" class="qs-in num" name="first_${esc(t.id)}" min="0" max="99" inputmode="numeric" value="${((g.firstUsed || {})[t.id]) || 0}"><small>of ${left(t, 'first')}</small></label>
+        <label>Last <input type="number" class="qs-in num" name="last_${esc(t.id)}" min="0" max="99" inputmode="numeric" value="${((g.lastUsed || {})[t.id]) || 0}"><small>of ${left(t, 'last')}</small></label></div>`).join('')}</section>`
+      : teams.map((t) => `<input type="hidden" name="first_${esc(t.id)}" value="${((g.firstUsed || {})[t.id]) || 0}"><input type="hidden" name="last_${esc(t.id)}" value="${((g.lastUsed || {})[t.id]) || 0}">`).join('');
+    return `<form method="post" class="qs" id="qs" data-a="${esc(A.id)}" data-b="${esc(B.id)}">
+      <input type="hidden" name="home" value="${esc(A.id)}"><input type="hidden" name="away" value="${esc(B.id)}"><input type="hidden" name="boxStatus" value="${manual ? 'incomplete' : 'complete'}">
+      <section class="qs-board">
+        <div class="qs-sb"><div class="qs-side">${logo(A, 52)}<span>${esc(A.abbr)}</span></div><b class="qs-score" data-score="a">${manual ? g.homeScore : sum(A.id)}</b><i>–</i><b class="qs-score" data-score="b">${manual ? g.awayScore : sum(B.id)}</b><div class="qs-side">${logo(B, 52)}<span>${esc(B.abbr)}</span></div></div>
+        <p class="qs-how" id="qsHow"></p>
+        <details class="qs-man" ${manual ? 'open' : ''}><summary>Score doesn't match? Type it in</summary>
+          <div class="qs-mrow"><label>${esc(A.abbr)}<input type="number" class="qs-in num" name="homeScore" min="0" max="150" inputmode="numeric" value="${esc(g.homeScore ?? sum(A.id))}"></label><label>${esc(B.abbr)}<input type="number" class="qs-in num" name="awayScore" min="0" max="150" inputmode="numeric" value="${esc(g.awayScore ?? sum(B.id))}"></label><button type="button" class="btn sm ghost" id="qsAuto">Use the touchdowns</button></div>
+          <p class="muted sm">Only if you didn't get every touchdown down. The box score is then marked incomplete.</p></details>
+      </section>
+
+      <section class="card qs-card"><div class="card-h"><h2>Touchdowns</h2><span class="muted sm">Tap who scored</span></div>
+        <div class="qs-two-col">${teams.map((t) => block(t, 'TD', 'Add a touchdown')).join('')}</div></section>
+
+      <section class="card qs-card"><div class="card-h"><h2>Interceptions</h2><span class="muted sm">Tap who caught it</span></div>
+        <div class="qs-two-col">${teams.map((t) => block(t, 'INT', 'Add an interception')).join('')}</div></section>
+
+      <details class="card qs-card qs-more" ${others.length ? 'open' : ''}><summary><h2>Other plays</h2><span class="muted sm">Optional${others.length ? ` · ${others.length}` : ''}</span>${icon('chev')}</summary>
+        <div class="qs-types">${OTHER().map(([k, n], i) => `<button type="button" class="${i ? '' : 'on'}" data-otype="${k}">${esc(n)}</button>`).join('')}</div>
+        <div class="qs-two-col">${teams.map((t) => `<div class="qs-team" style="--c:${esc(t.color)}"><div class="qs-th">${logo(t, 26)}<b>${esc(t.name)}</b></div>${grid(t, 'OTHER')}</div>`).join('')}</div>
+        <div class="qs-rows" data-rows="other">${others.map((e) => qsRow(db, g, e)).join('')}</div></details>
+
+      <section class="card qs-card"><div class="card-h"><h2>Didn't play</h2><span class="muted sm" id="qsOut"></span></div>
+        <div class="qs-two-col">${teams.map((t) => `<div><div class="qs-th">${logo(t, 22)}<b>${esc(t.abbr)}</b></div><div class="qs-outs">${t.roster.map((p) => `<label class="qs-o"><input type="checkbox" name="out" value="${esc(t.id + '|' + p.id)}" ${outNow.has(t.id + '|' + p.id) || (!g.out && p.ir) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`).join('')}</div></div>`).join('')}</div>
+        <p class="muted sm">Picks on a player who didn't play are refunded.</p></section>
+      ${plays}
+      ${tpl}
+      <div class="qs-bar"><div class="qs-bar-s"><small>Final</small><b id="qsBarScore"></b></div>
+        <button class="btn qs-post" form="qs" name="status" value="final">${icon('check')} ${g.lockAt ? 'Save final score' : 'Post final score'}</button>
+        <button class="btn ghost sm qs-live" form="qs" name="status" value="live" title="Save it without posting a final">Still playing</button></div>
+    </form>
+    <script>(()=>{const bar=document.querySelector('.qs-bar');if(bar)document.body.appendChild(bar); // (fixed to the screen: out of the page's animated wrapper)
+      const f=document.getElementById('qs'),$=(s,r=f)=>r.querySelector(s),$$=(s,r=f)=>[...r.querySelectorAll(s)],A=f.dataset.a,B=f.dataset.b;
+      const ab={[A]:${JSON.stringify(A.abbr)},[B]:${JSON.stringify(B.abbr)}};let dirty=false,otype=${JSON.stringify(OTHER()[0][0])};
+      const man=()=>$('.qs-man').open;
+      const tds=()=>{const s={[A]:0,[B]:0},n={[A]:0,[B]:0};$$('.qs-row[data-type=TD]').forEach(r=>{const v=$('[name=ev_two]',r).value;s[r.dataset.team]+=v==='good'?8:v==='fail'?6:7;n[r.dataset.team]++;});return{s,n};};
+      const upd=()=>{const {s,n}=tds();if(!man()){f.homeScore.value=s[A];f.awayScore.value=s[B];}
+        const h=+f.homeScore.value||0,a=+f.awayScore.value||0;$('[data-score=a]').textContent=h;$('[data-score=b]').textContent=a;
+        document.getElementById('qsBarScore').textContent=ab[A]+' '+h+' – '+a+' '+ab[B];
+        const auto=h===s[A]&&a===s[B];f.boxStatus.value=auto?'complete':'incomplete';
+        $('#qsHow').textContent=n[A]+n[B]?(auto?'Added up from '+(n[A]+n[B])+' touchdown'+(n[A]+n[B]===1?'':'s')+'.':'Typed in. The touchdowns add up to '+s[A]+'–'+s[B]+'.'):(h||a?'Typed in.':'Tap a player under Touchdowns to add his TD.');
+        $$('[data-cnt]').forEach(el=>{const k=el.dataset.cnt,c=$$('[data-rows="'+k+'"] .qs-row').length;el.textContent=c?c:'';});
+        const no=$$('input[name=out]:checked').length;$('#qsOut').textContent=no?no+' out':'';};
+      const add=(team,type,name)=>{const t=document.getElementById('qt-'+team+'-'+type);const box=type==='TD'||type==='INT'?$('[data-rows="'+team+'-'+type+'"]'):$('[data-rows=other]');
+        box.insertAdjacentHTML('beforeend',t.innerHTML);const r=box.lastElementChild;
+        r.querySelector('[name=ev_player]').value=name;const b=r.querySelector('.qs-rh b');b.textContent=name||'Not sure who';
+        const src=$('.qs-p[data-name="'+CSS.escape(name)+'"] .av',$('.qs-grid[data-team="'+team+'"]'));const ph=r.querySelector('.qs-rh .av');if(src&&ph)ph.replaceWith(src.cloneNode(true));
+        if(!name){const nt=r.querySelector('input[name=ev_note][type=hidden]');if(nt)nt.value='Player not recorded';}
+        const tb=r.querySelector('[name=ev_twoby]');if(tb)tb.value=name;
+        if(name){const o=$('.qs-o input[value="'+CSS.escape(team)+'|'+CSS.escape(($('.qs-p[data-name="'+CSS.escape(name)+'"]',$('.qs-grid[data-team="'+team+'"]'))||{}).dataset?.pid||'')+'"]');if(o&&o.checked)o.checked=false;}
+        r.classList.add('fresh');setTimeout(()=>r.classList.remove('fresh'),800);if(navigator.vibrate)navigator.vibrate(15);dirty=true;upd();};
+      f.addEventListener('click',e=>{const p=e.target.closest('.qs-p');if(p){const gd=p.closest('.qs-grid');add(gd.dataset.team,gd.dataset.type==='OTHER'?otype:gd.dataset.type,p.dataset.name);return;}
+        const x=e.target.closest('.qs-x');if(x){x.closest('.qs-row').remove();dirty=true;upd();return;}
+        const tw=e.target.closest('.qs-two button');if(tw){const r=tw.closest('.qs-row');$$('.qs-two button',r).forEach(b=>b.classList.toggle('on',b===tw));$('[name=ev_two]',r).value=tw.dataset.two;$('.qs-2by',r).hidden=tw.dataset.two!=='good';dirty=true;upd();return;}
+        const ot=e.target.closest('[data-otype]');if(ot){otype=ot.dataset.otype;$$('[data-otype]').forEach(b=>b.classList.toggle('on',b===ot));return;}});
+      $('#qsAuto').onclick=()=>{$('.qs-man').open=false;upd();};
+      $('.qs-man').addEventListener('toggle',upd);
+      f.addEventListener('input',()=>{dirty=true;upd();});
+      f.addEventListener('submit',e=>{const s=e.submitter;if(s&&s.value==='final'&&!(+f.homeScore.value)&&!(+f.awayScore.value)&&!confirm('Post a 0–0 final?')){e.preventDefault();return;}dirty=false;});
+      addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});upd();})();</script>`;
+  }
+
   function scorePage(req, res, c, g, extra = '') {
     const { db } = c, st = scoreState(g), a = db.teams[g.home], b = db.teams[g.away];
-    const mineSide = c.team.id;
-    const canDispute = !!g.scoredAt && g.scoredBy && g.scoredBy.team && g.scoredBy.team !== mineSide && !(g.dispute && g.dispute.open);
-    const info = g.lockAt
-      ? `<div class="card"><p>First saved ${esc(when(g.scoredAt))} by @${esc((g.scoreLog && g.scoreLog[0] && g.scoreLog[0].by) || g.scoredBy?.name || '?')}${g.scoredBy && g.scoredBy.name !== (g.scoreLog && g.scoreLog[0] && g.scoreLog[0].by) ? `, last saved by @${esc(g.scoredBy.name)}` : ''}. ${st.open ? `Both teams can edit for <b>${minutes(st.left)} more minute${minutes(st.left) === 1 ? '' : 's'}</b> (until ${esc(clock(g.lockAt))}). Picks and coins on this game are paid after that.` : esc(st.why)}</p></div>`
-      : `<div class="card"><p>${st.open ? 'The first save starts a one-hour window for both teams to edit this score. Picks and coins on this game are paid when it ends.' : esc(st.why)}</p></div>`;
+    const canDispute = !!g.scoredAt && g.scoredBy && g.scoredBy.team && g.scoredBy.team !== c.team.id && !(g.dispute && g.dispute.open);
+    const by = (g.scoreLog && g.scoreLog[0] && g.scoreLog[0].by) || g.scoredBy?.name || '?';
+    const posted = req.query.msg === 'posted' && g.lockAt;
+    const info = posted
+      ? `<div class="card qs-done"><b>${icon('check')} ${g.status === 'final' ? 'Posted' : 'Saved'}: ${esc(a.abbr)} ${g.homeScore ?? 0} – ${g.awayScore ?? 0} ${esc(b.abbr)}${g.status === 'final' ? ' final' : ' (still playing)'}</b><span>${st.open ? `Both teams can fix it until ${esc(clock(g.lockAt))}. Picks and coins pay after that.` : ''}</span><a href="/games/${esc(g.id)}">See the box score ${icon('arrow')}</a></div>`
+      : g.lockAt
+        ? `<p class="qs-note">${st.open ? `${icon('clock')} Saved by @${esc(by)}${g.scoredBy && g.scoredBy.name !== by ? `, last by @${esc(g.scoredBy.name)}` : ''}. Either team can fix it for <b>${minutes(st.left)} more min</b> (until ${esc(clock(g.lockAt))}).` : esc(st.why)}</p>`
+        : `<p class="qs-note">${st.open ? 'Posting starts a one-hour window: either team can fix the score until it ends, then picks and coins pay.' : esc(st.why)}</p>`;
     const dispute = g.dispute && g.dispute.open
       ? `<div class="card dispute"><p><b>Disputed</b> by @${esc(g.dispute.by)} ${esc(when(g.dispute.at))}. The commissioner will look at it.${g.dispute.note ? ` &ldquo;${esc(g.dispute.note)}&rdquo;` : ''}</p></div>`
-      : canDispute ? `<form method="post" action="/team/score/${esc(g.id)}/dispute" class="card form"><div class="card-h"><h2>Think the score is wrong?</h2></div><label class="wide">What is wrong (optional)<input name="note" maxlength="200" placeholder="e.g. we only scored 2 TDs"></label><div class="actions"><button class="btn ghost danger" onclick="return confirm('Flag this score as disputed? The commissioner will be told.')">Flag as disputed</button></div></form>` : '';
-    const log = (g.scoreLog || []).length ? `<div class="card"><div class="card-h"><h2>Save history</h2></div><ul class="score-log">${g.scoreLog.slice(-8).reverse().map((e) => `<li><b>${esc(e.after.score)}</b> · ${esc(e.after.status)} · ${e.after.plays} plays <small class="muted">@${esc(e.by)} ${esc(when(e.at))}</small></li>`).join('')}</ul></div>` : '';
-    return page(req, c, `${a.abbr} vs ${b.abbr}`, `${esc(shortDate(g.date))} · ${esc(time12(g.time))} · ${esc(L.fieldName(g))}`,
-      `${extra}${info}${dispute}${st.open ? gameForm(db, g, false, true, { back: '/team/score' }) : `<div class="card"><div class="card-h"><h2>Result</h2></div><p><b>${esc(a.name)} ${g.homeScore ?? '–'}</b> · <b>${esc(b.name)} ${g.awayScore ?? '–'}</b> ${statusBadge(g)}</p><p><a href="/games/${esc(g.id)}">Box score ${icon('arrow')}</a></p></div>`}${log}`, '/team/score');
+      : canDispute ? `<details class="card qs-disp"><summary><h2>Think the other team got it wrong?</h2>${icon('chev')}</summary><form method="post" action="/team/score/${esc(g.id)}/dispute" class="form"><label class="wide">What is wrong (optional)<input name="note" maxlength="200" placeholder="e.g. we only scored 2 TDs"></label><div class="actions"><button class="btn ghost danger" onclick="return confirm('Flag this score as disputed? The commissioner will be told.')">Flag as disputed</button></div></form><p class="muted sm">Or just fix it above while the hour is open.</p></details>` : '';
+    const log = (g.scoreLog || []).length ? `<details class="card qs-card qs-more"><summary><h2>Save history</h2><span class="muted sm">${g.scoreLog.length}</span>${icon('chev')}</summary><ul class="score-log">${g.scoreLog.slice(-8).reverse().map((e) => `<li><b>${esc(e.after.score)}</b> · ${esc(e.after.status)} · ${e.after.plays} plays <small class="muted">@${esc(e.by)} ${esc(when(e.at))}</small></li>`).join('')}</ul></details>` : '';
+    const result = `<div class="card"><div class="card-h"><h2>Result</h2></div><p><b>${esc(a.name)} ${g.homeScore ?? '–'}</b> · <b>${esc(b.name)} ${g.awayScore ?? '–'}</b> ${statusBadge(g)}</p><p><a href="/games/${esc(g.id)}">Box score ${icon('arrow')}</a></p></div>`;
+    return page(req, c, `${a.abbr} vs ${b.abbr}`, `${esc(shortDate(g.date))} · ${esc(time12(g.time))} · ${esc(L.fieldName(g))} · <a href="/team/score?all=1">All games</a>`,
+      `${extra}${info}${dispute.startsWith('<div') ? dispute : ''}${st.open ? quickForm(db, g, c) : result}${dispute.startsWith('<details') ? dispute : ''}${log}`, '/team/score');
   }
   app.get('/team/score/:id', safe((req, res) => {
     const c = ctx(req, res); if (!c) return;
@@ -141,7 +259,7 @@ module.exports = function (app, h) {
     if (!g.scoredAt) { g.scoredAt = at; g.lockAt = new Date(Date.now() + WINDOW_MS).toISOString(); } // the first save starts the hour
     g.scoreLog = [...(g.scoreLog || []), { by: c.name, team: c.team.id, at, before, after: snap(c.db, g) }].slice(-40);
     await save();
-    res.redirect(`/team/score/${g.id}?msg=saved`);
+    res.redirect(`/team/score/${g.id}?msg=posted`);
   }));
   app.post('/team/score/:id/dispute', safe(async (req, res) => {
     const c = ctx(req, res); if (!c) return;

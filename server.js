@@ -458,6 +458,7 @@ function icon(name) {
     trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H4v1a4 4 0 0 0 4 4M16 6h4v1a4 4 0 0 1-4 4M12 13v4M8 21h8M9 17h6"/>',
     arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
     chev: '<path d="M6 9l6 6 6-6"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
     swap: '<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>',
     chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
@@ -1613,9 +1614,9 @@ function featured(db, g, m) {
   // plus rotating picks from its pool, and a "<headline> + team wins" combo.
   for (const s of stars) s.role2 = playerRole(db, s.t, s.p, et);
   const ROLE_BETS = {
-    qb: { main: 'ppass', pool: ['p2pass', 'pdual', 'ptd', 'pfirst', 'pint'], combo: 'Throws a TD' },
-    def: { main: 'pint', pool: ['pint_td', 'ptd', 'pfirst', 'p2td'], combo: 'Gets an INT' },
-    skill: { main: 'ptd', pool: ['p2td', 'p3td', 'pfirst', 'pdual', 'pint_td'], combo: 'TD' },
+    qb: { main: 'ppass', pool: ['p2pass', 'pdual', 'ptd', 'pint'], combo: 'Throws a TD' },
+    def: { main: 'pint', pool: ['pint_td', 'ptd', 'p2td'], combo: 'Gets an INT' },
+    skill: { main: 'ptd', pool: ['p2td', 'p3td', 'pdual', 'pint_td'], combo: 'TD' },
   };
   const cards = stars.map((s) => {
     const pre = (mk) => `${mk}:${s.t.id}:${s.p.id}`;
@@ -1743,7 +1744,6 @@ function playerParlays(db, g, m, t, p) {
   add(`${n} ${verb(t, p)}, ${t.name} win`, 'Statement', [key(t, p), `ml:${t.id}`]);
   if (spr) add(`${n} ${verb(t, p)} & ${pk.marginLabel(t.name, spr.line)}`, 'Margin', [key(t, p), spr.key]);
   add(`${n} ${ROLE_KEYS[me].bigVerb}${me === 'def' ? `, ${t.name} win` : ` & ${t.name} 21+`}`, 'Big game', [key(t, p, 'big'), me === 'def' ? `ml:${t.id}` : `tt:${t.id}:21`]);
-  if (me === 'skill') add(`${n} scores the first TD & ${t.name} win`, 'Statement', [`pfirst:${t.id}:${p.id}`, `ml:${t.id}`]);
   if (me === 'qb') add(`${n} does it all: throws & runs one in, ${t.name} win`, 'MVP', [`pdual:${t.id}:${p.id}`, `ml:${t.id}`]);
   for (const x of mates) {
     const rx = role(t, x);
@@ -1865,7 +1865,7 @@ app.get('/pickem', async (req, res, next) => {
     const playerCard = (t, p, i) => { const td = k[`ptd:${t.id}:${p.id}`];
       return `<details class="pc" style="--c:${esc(t.color)}" ${i < 1 ? 'open' : ''}>
       <summary>${avatar(t, p, 40)}<div class="pc-name"><b>${esc(p.name)}</b><small>${esc([p.number && '#' + p.number, p.position, tagName(p.tag)].filter(Boolean).join(' · ') || t.name)}</small></div>${td ? `<span class="pc-td"><small>TD</small>${oddsTxt(td.odds)}</span>` : ''}${icon('chev')}</summary>
-      <div class="pc-picks">${[['ptd', 'Scores a TD'], ['p2td', '2+ TDs'], ['p3td', '3+ TDs'], ['pfirst', 'First TD'], ['ppass', 'TD pass'], ['p2pass', '2+ TD passes'], ['pdual', 'Score + throw'], ['pint', 'Interception']].map(([mk, n]) => propBtn(db, g, k[`${mk}:${t.id}:${p.id}`], n)).join('')}</div>
+      <div class="pc-picks">${[['ptd', 'Scores a TD'], ['p2td', '2+ TDs'], ['p3td', '3+ TDs'], ['ppass', 'TD pass'], ['p2pass', '2+ TD passes'], ['pdual', 'Score + throw'], ['pint', 'Interception']].map(([mk, n]) => propBtn(db, g, k[`${mk}:${t.id}:${p.id}`], n)).join('')}</div>
       <a class="pc-more" href="${playerUrl(t, p)}">${esc(p.name.split(' ')[0])}'s profile ${icon('arrow')}</a>
     </details>`; };
     const teamProps = (t) => `<div class="pteam" data-team="${t.id}"><h3>${logo(t, 26)} ${esc(t.name)}</h3>${[...t.roster].sort((x, y) => tdP(t, y) - tdP(t, x)).map((p, i) => playerCard(t, p, i)).join('')}</div>`;
@@ -4468,7 +4468,7 @@ try { require('./dunkpage')(app, { esc, icon, coins, layout, load, refresh, getD
 Object.assign(earnH, { esc, icon, layout, pageHead, load, currentUser, loadAccount, ACHIEVEMENT_COINS, dailyInfo, addDays, today, packPrices, arcade: () => arcadeApi, TZ, getDoc });
 require('./earn')(app, earnH);
 // The team panel for captains and reps: scoring, trades, team management (/team, /trade-rules).
-require('./teampanel')(app, { load, save, esc, icon, layout, pageHead, currentUser, logo, avatar, today, TZ, requireAdmin, shortDate, time12, gameForm, readGame, statusBadge, gameLabel, slug, playsLeft, grantedPlays, intIn, tagName, playerUrl, shrinkLogos, LOGO_UPLOAD_SCRIPT, listDocs, pk });
+require('./teampanel')(app, { load, save, esc, icon, layout, pageHead, currentUser, logo, avatar, today, TZ, requireAdmin, shortDate, time12, gameForm, readGame, statusBadge, gameLabel, slug, playsLeft, grantedPlays, intIn, tagName, playerUrl, shrinkLogos, LOGO_UPLOAD_SCRIPT, listDocs, pk, STATS, PENALTIES });
 
 app.use((req, res) => res.status(404).send(layout(req, 'Not Found', pageHead('404', 'Page not found', '<a href="/">Back home →</a>'))));
 // A server error shows a normal page (plain text made phones save it as a file), with no error details in it.

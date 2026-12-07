@@ -1193,6 +1193,19 @@ const UPDATES = [
       'The Pineapples and KTCS team packs are gone from the pack store (they had no cards left), and the card book only lists the four teams.',
     ],
   },
+  {
+    n: 111,
+    date: '2026-12-07',
+    title: 'Faster scoring for captains, and no more first-TD picks',
+    items: [
+      'Scoring a game in My team is now one quick sheet: tap a player\'s name to give him a touchdown or an interception, and the score adds itself up at the top.',
+      'Two-point tries are one tap on the touchdown (No try / 2 good / 2 missed), and you can pick who threw it from a list.',
+      'Sacks, penalties and other plays are tucked under Other plays, and Didn\'t play is a row of names to tap.',
+      'One big button posts the final score. If the score doesn\'t match the touchdowns, you can type it in instead.',
+      'Score games opens today\'s game straight away, and after you post you see the score and how long either team can still fix it.',
+      'First TD, Team scores first, Last TD and Scores first AND wins picks are gone, since nobody tracks who scored first. Any of these placed on games this season are refunded.',
+    ],
+  },
 ];
 
 const latest = () => UPDATES.reduce((a, u) => (!a || u.n > a.n ? u : a), null);
