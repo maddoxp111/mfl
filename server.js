@@ -4704,6 +4704,21 @@ async function liamHelperOnce(db) {
     console.log('liam helper', JSON.stringify(db.fixes.liamHelper));
   } catch (e) { console.error('liamHelperOnce', e); }
 }
+// Dec 7, 2026: @maddox is Maddox Marsaglia's second account; the commissioner gave it the captain's access on M&M too (a team's
+// captains list can hold more than one account). Runs once.
+async function maddoxCaptainOnce(db) {
+  db.fixes = db.fixes || {};
+  if (db.fixes.maddoxCaptain) return;
+  try {
+    const t = db.teams.mm, name = 'maddox', u = await getDoc(userKey(name), { fresh: true });
+    const other = TR.staffOf(db, name);
+    const add = !!(t && u && (!other || other.team.id === 'mm') && !TR.isCaptainOf(t, name));
+    if (add) { t.reps = (t.reps || []).filter((n) => lc(n) !== name); t.helpers = (t.helpers || []).filter((n) => lc(n) !== name); t.captains = [...(t.captains || []), name]; }
+    db.fixes.maddoxCaptain = { at: new Date().toISOString(), added: add, account: !!u, other: other ? other.team.id : null };
+    await save();
+    console.log('maddox captain', JSON.stringify(db.fixes.maddoxCaptain));
+  } catch (e) { console.error('maddoxCaptainOnce', e); }
+}
 async function undoGta1Once(db) {
   db.fixes = db.fixes || {};
   if (db.fixes.undoGta1) return;
@@ -4997,7 +5012,7 @@ if (process.env.MFL_FOURTEST) {
 }
 
 if (require.main === module && !process.env.MFL_FOURTEST) {
-  refresh().then(async (db) => { const sq = squarePedonLogo(db), a = shrinkLogos(db) || sq, b = degambleAI(db), c = fixNames(db), d = voidNov6(db), e = schoolDays(db); if (a || b || c || d || e) await save(); await revertGiftsOnce(db); await revertArcadeOnce(db); await revertLateOnce(db); await undoPacksOnce(db); await undoWeek1Once(db); await undoWeek1bOnce(db); await undoGta1Once(db); await launchFourOnce(); await liamHelperOnce(db); }).catch((e) => console.error(e));
+  refresh().then(async (db) => { const sq = squarePedonLogo(db), a = shrinkLogos(db) || sq, b = degambleAI(db), c = fixNames(db), d = voidNov6(db), e = schoolDays(db); if (a || b || c || d || e) await save(); await revertGiftsOnce(db); await revertArcadeOnce(db); await revertLateOnce(db); await undoPacksOnce(db); await undoWeek1Once(db); await undoWeek1bOnce(db); await undoGta1Once(db); await launchFourOnce(); await liamHelperOnce(db); await maddoxCaptainOnce(db); }).catch((e) => console.error(e));
   versusApi.attach(app.listen(PORT, () => console.log(`MFL running on :${PORT}`)));
   scheduleAI(15000); // catch up on anything that changed while the server was down
   tts.startAuto(load); // make any missing voice clips now and every 6 hours
