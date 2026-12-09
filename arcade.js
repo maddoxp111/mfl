@@ -453,7 +453,7 @@ module.exports = function arcade(app, h) {
   function triviaQuiz(db, rng, n) {
     const teams = liveTeams(db), players = teams.flatMap((t) => t.roster.map((p) => ({ t, p })));
     const tot = seasonLines(db), stat = (x, k) => tot[x.t.id + '|' + x.p.id]?.[k] || 0;
-    const finals = db.games.filter((g) => g.status === 'final' && g.homeScore != null);
+    const finals = db.games.filter((g) => g.status === 'final' && g.homeScore != null && !g.scoreText);
     const pick = (arr) => arr[Math.floor(rng() * arr.length)];
     const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
     const others = (right, pool, k = 3) => shuffle(pool.filter((x) => x !== right)).slice(0, k);

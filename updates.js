@@ -1225,6 +1225,16 @@ const UPDATES = [
       'If the game didn\'t happen, open Score it now and tap Game wasn\'t played at the bottom of the score sheet; the commissioner is told.',
     ],
   },
+  {
+    n: 114,
+    date: '2026-12-08',
+    title: 'Today\'s games cancelled, and the 2-team Super Bowl is in',
+    items: [
+      'All of today\'s 4-team games are cancelled. Picks on them are refunded and nobody has to score them.',
+      'The make-up 2-team Super Bowl was played instead: No Fly Zone beat the 12:35s a lot to a little. It\'s in the Archive.',
+      'No Fly Zone players get their usual win rewards (Your player and the Lineup win points). Picks on that game are refunded, since a lot to a little isn\'t a number.',
+    ],
+  },
 ];
 
 const latest = () => UPDATES.reduce((a, u) => (!a || u.n > a.n ? u : a), null);

@@ -322,13 +322,17 @@ function gameLabel(db, g) {
   return '';
 }
 const isFinal = (g) => g.status === 'final' && g.homeScore != null && g.awayScore != null;
+// A score the commissioner set in words (g.scoreText, e.g. "a lot" to "a little"): the numbers behind it only decide the winner,
+// so it shows the words and stays out of points, margins and records.
+const wordScore = (g) => !!(g && g.scoreText);
+const scoreOf = (g, side) => (g.scoreText && g.scoreText[side] != null ? g.scoreText[side] : side === 'home' ? g.homeScore : g.awayScore);
 function winner(g) {
   if (!isFinal(g) || g.homeScore === g.awayScore) return null;
   return g.homeScore > g.awayScore ? g.home : g.away;
 }
 function statusBadge(g) {
   if (g.status === 'final') return '<span class="badge final">Final</span>';
-  if (g.status === 'postponed') return '<span class="badge ppd">Postponed</span>';
+  if (g.status === 'postponed') return `<span class="badge ppd">${g.reason === 'Cancelled' ? 'Cancelled' : 'Postponed'}</span>`;
   if (g.status === 'live') return '<span class="badge live"><i></i>Live</span>';
   return `<span class="badge sched">${g.date ? time12(g.time) : 'TBD'}</span>`;
 }
@@ -344,7 +348,7 @@ function teamStats(db, id) {
     if (g.type === 'exhibition') { if (r === 'W') s.exW++; if (r === 'L') s.exL++; continue; }
     // The 4-team Playoffs have their own record (pw-pl) and stay out of the regular-season record, like the standings.
     if (g.type === 'playoff' && g.era === 'four-team') { if (r === 'W') s.pw++; if (r === 'L') s.pl++; continue; }
-    s.gp++; s.pf += mine; s.pa += theirs;
+    s.gp++; if (!wordScore(g)) { s.pf += mine; s.pa += theirs; }
     if (r === 'W') s.w++; else if (r === 'L') s.l++; else s.t++;
     if (g.type === 'playoff') { if (r === 'W') s.pw++; if (r === 'L') s.pl++; }
     for (const e of g.events || []) {
@@ -489,7 +493,7 @@ function liveBar(db, cur) {
   return `<div class="livebar"><div class="livebar-in"><b class="lb-l">Today</b>${gs.map((g) => {
     const a = db.teams[g.home], b = db.teams[g.away], w = winner(g), show = isFinal(g) || g.status === 'live';
     const st = g.status === 'live' ? 'LIVE' : isFinal(g) ? 'FINAL' : time12(g.time);
-    return `<a class="lb-g ${g.status}" href="/games/${g.id}">${logo(a, 18)}<span class="${w && w !== a.id ? 'dim' : ''}">${esc(a.abbr)}${show ? ' ' + (g.homeScore ?? 0) : ''}</span><span class="lb-s">${show ? '\u2013' : 'vs'}</span><span class="${w && w !== b.id ? 'dim' : ''}">${show ? (g.awayScore ?? 0) + ' ' : ''}${esc(b.abbr)}</span>${logo(b, 18)}<span class="lb-s">${st}</span></a>`;
+    return `<a class="lb-g ${g.status}" href="/games/${g.id}">${logo(a, 18)}<span class="${w && w !== a.id ? 'dim' : ''}">${esc(a.abbr)}${show ? ' ' + esc(scoreOf(g, 'home') ?? 0) : ''}</span><span class="lb-s">${show ? '\u2013' : 'vs'}</span><span class="${w && w !== b.id ? 'dim' : ''}">${show ? esc(scoreOf(g, 'away') ?? 0) + ' ' : ''}${esc(b.abbr)}</span>${logo(b, 18)}<span class="lb-s">${st}</span></a>`;
   }).join('')}</div></div>`;
 }
 
@@ -497,12 +501,12 @@ function gameCard(db, g, opts = {}) {
   const a = db.teams[g.home], b = db.teams[g.away], w = winner(g);
   const lbl = gameLabel(db, g) || (g.bowl && g.type !== 'playoff' && !opts.noBowl ? bowlName(db, g.bowl) : '');
   const live = g.status === 'live', show = isFinal(g) || live;
-  const state = g.status === 'final' ? '<span class="gc-state final">Final</span>' : g.status === 'postponed' ? '<span class="gc-state ppd">Postponed</span>' : live ? '<span class="gc-state live">Live</span>' : `<span class="gc-state">${g.date ? time12(g.time) : 'TBD'}</span>`;
-  const side = (tm, sc) => `<div class="gc-t ${w && w !== tm.id ? 'dim' : ''}">${logo(tm, opts.big ? 48 : 40)}<div class="gc-name"><b>${esc(tm.name)}</b><small>${esc(opts.rec && opts.rec[tm.id] ? opts.rec[tm.id] : tm.city)}</small></div><span class="gc-score">${show ? (sc ?? 0) : ''}</span></div>`;
+  const state = g.status === 'final' ? '<span class="gc-state final">Final</span>' : g.status === 'postponed' ? `<span class="gc-state ppd">${g.reason === 'Cancelled' ? 'Cancelled' : 'Postponed'}</span>` : live ? '<span class="gc-state live">Live</span>' : `<span class="gc-state">${g.date ? time12(g.time) : 'TBD'}</span>`;
+  const side = (tm, sc) => `<div class="gc-t ${w && w !== tm.id ? 'dim' : ''}">${logo(tm, opts.big ? 48 : 40)}<div class="gc-name"><b>${esc(tm.name)}</b><small>${esc(opts.rec && opts.rec[tm.id] ? opts.rec[tm.id] : tm.city)}</small></div><span class="gc-score${typeof sc === 'string' ? ' gc-words' : ''}">${show ? esc(sc ?? 0) : ''}</span></div>`;
   return `<a class="gc ${g.status}${opts.big ? ' big' : ''}" href="/games/${g.id}" style="--a:${esc(a.color)};--b:${esc(b.color)}">
     <div class="gc-st">${state}${lbl ? `<span class="tag ${g.type === 'exhibition' ? 'exhibition' : 'bowl'}">${esc(lbl)}</span>` : ''}${opts.noDate ? '' : `<span class="gc-date">${esc(shortDate(g.date))}</span>`}</div>
-    ${side(a, g.homeScore)}${side(b, g.awayScore)}
-    <div class="gc-foot"><span class="gc-where">${icon('pin')} ${esc(venueOf(g))}</span>${isFinal(g) && boxStatus(g) !== 'complete' ? `<span class="gc-box">Box score ${boxStatus(g)}</span>` : ''}${g.reason && (g.status === 'postponed' || g.type === 'exhibition') ? `<span class="gc-reason">${esc(g.reason)}</span>` : ''}</div>
+    ${side(a, scoreOf(g, 'home'))}${side(b, scoreOf(g, 'away'))}
+    <div class="gc-foot"><span class="gc-where">${icon('pin')} ${esc(venueOf(g))}</span>${isFinal(g) && boxStatus(g) !== 'complete' ? `<span class="gc-box">Box score ${boxStatus(g)}</span>` : ''}${g.reason && g.reason !== 'Cancelled' && (g.status === 'postponed' || g.type === 'exhibition') ? `<span class="gc-reason">${esc(g.reason)}</span>` : ''}</div>
   </a>`;
 }
 
@@ -971,7 +975,7 @@ app.get('/games/:id', (req, res) => {
   };
 
   const center = isFinal(g)
-    ? `<div class="gh-score"><span class="${w && w !== a.id ? 'dim' : ''}">${g.homeScore}</span><i>–</i><span class="${w && w !== b.id ? 'dim' : ''}">${g.awayScore}</span></div>${statusBadge(g)}`
+    ? `<div class="gh-score${wordScore(g) ? ' gh-words' : ''}"><span class="${w && w !== a.id ? 'dim' : ''}">${esc(scoreOf(g, 'home'))}</span><i>–</i><span class="${w && w !== b.id ? 'dim' : ''}">${esc(scoreOf(g, 'away'))}</span></div>${statusBadge(g)}`
     : `<div class="gh-score vs"><i>VS</i></div>${statusBadge(g)}`;
 
   res.send(layout(req, `${a.name} vs ${b.name}`, `
@@ -983,7 +987,7 @@ app.get('/games/:id', (req, res) => {
         <a href="/teams/${b.id}" class="gh-team ${w && w !== b.id ? 'dim' : ''}">${logo(b, 96)}<b>${esc(b.name)}</b><small>${b.city ? esc(b.city) + ' · ' : ''}${record(teamStats(db, b.id))}</small></a>
       </div>
       ${g.betsVoid ? `<div class="gh-note"><b>Pick'em voided</b> · Every pick on this game was cancelled and refunded by the commissioner${g.voidReason ? ': ' + esc(g.voidReason) : ''}.</div>` : ''}
-      ${g.reason ? `<div class="gh-note">${g.status === 'postponed' ? '<b>Postponed</b> · ' : g.type === 'exhibition' ? '<b>Exhibition</b> · ' : ''}${esc(g.reason)}</div>` : ''}
+      ${g.reason ? `<div class="gh-note">${g.status === 'postponed' && g.reason === 'Cancelled' ? '<b>Cancelled</b>' : g.status === 'postponed' ? '<b>Postponed</b> · ' : g.type === 'exhibition' ? '<b>Exhibition</b> · ' : ''}${g.status === 'postponed' && g.reason === 'Cancelled' ? '' : esc(g.reason)}</div>` : ''}
     </div></section>
     <div class="wrap">${isFinal(g) || g.status === 'postponed' ? '' : preview(db, g)}${recapCard(db, g, req)}${g.status === 'postponed' ? '' : pollCard(db, g, req)}</div>
     <div class="wrap game-grid">${plays}<div class="col">${box(a)}${box(b)}</div></div>${countdownScript}`));
@@ -1060,7 +1064,7 @@ function hypeBanner(db, cur) {
   if (!h || cur === `/playoffs/${h.b.slug}`) return '';
   const { b, g, th } = h, A = db.teams[g.home], B = db.teams[g.away], st = hypeState(g), wn = winner(g);
   const msg = st === 'final'
-    ? `${wn ? `<b>${esc(db.teams[wn].name)} win the ${esc(b.name)}!</b>` : `<b>${esc(b.name)} ends in a tie!</b>`}<span>${esc(A.abbr)} ${g.homeScore}–${g.awayScore} ${esc(B.abbr)}</span>`
+    ? `${wn ? `<b>${esc(db.teams[wn].name)} win the ${esc(b.name)}!</b>` : `<b>${esc(b.name)} ends in a tie!</b>`}<span>${esc(A.abbr)} ${esc(scoreOf(g, 'home'))}–${esc(scoreOf(g, 'away'))} ${esc(B.abbr)}</span>`
     : st === 'wait' ? `<b>${esc(b.name)}</b><span>${esc(A.abbr)} vs ${esc(B.abbr)} · Final score coming soon</span>`
     : st === 'live'
       ? `<b><i class="hb-live"></i>${esc(b.name)} is ON</b><span>${esc(A.abbr)} vs ${esc(B.abbr)} · ${esc(venueOf(g))}</span>`
@@ -1126,7 +1130,7 @@ app.get('/playoffs/:slug', (req, res, next) => {
   res.send(layout(req, b.name, `
     <section class="bowl-hero ${th.cls}"><div class="bowl-fx" aria-hidden="true">${fx}</div><div class="wrap">
       <div class="kicker">${icon('trophy')} MFL Postseason · ${esc(th.tag)}</div><h1>${esc(b.name)}</h1>
-      ${A ? `<div class="bowl-match">${logo(A, 84)}<div class="bowl-mid">${g && isFinal(g) ? `<b>${g.homeScore}–${g.awayScore}</b><small>Final</small>` : '<b>VS</b>'}</div>${logo(B, 84)}</div>` : ''}
+      ${A ? `<div class="bowl-match">${logo(A, 84)}<div class="bowl-mid">${g && isFinal(g) ? `<b>${esc(scoreOf(g, 'home'))}–${esc(scoreOf(g, 'away'))}</b><small>Final</small>` : '<b>VS</b>'}</div>${logo(B, 84)}</div>` : ''}
       <p>${icon('cal')} ${esc(longDate(g?.date || b.date))} &nbsp; ${icon('clock')} ${g?.date ? time12(g.time) : 'Time TBD'} &nbsp; ${icon('pin')} ${VENUE}</p>
       ${g ? countdown(g) : ''}
       ${open ? `<a class="btn bowl-cta" href="/pickem">${icon('coin')} Make picks for the ${esc(b.name)}</a>` : ''}
@@ -2343,7 +2347,7 @@ app.get('/calendar.ics', (req, res) => {
     const endM = h * 60 + mi + 30;
     const end = `${g.date.replace(/-/g, '')}T${String(Math.floor(endM / 60)).padStart(2, '0')}${String(endM % 60).padStart(2, '0')}00`;
     const a = db.teams[g.home], b = db.teams[g.away];
-    const score = isFinal(g) ? ` (${a.abbr} ${g.homeScore}–${g.awayScore} ${b.abbr})` : g.status === 'postponed' ? ' (POSTPONED)' : '';
+    const score = isFinal(g) ? ` (${a.abbr} ${scoreOf(g, 'home')}–${scoreOf(g, 'away')} ${b.abbr})` : g.status === 'postponed' ? ' (POSTPONED)' : '';
     lines.push('BEGIN:VEVENT', `UID:mfl-game-${g.id}@mfl`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`,
       `DTSTART;TZID=${TZ}:${start}`, `DTEND;TZID=${TZ}:${end}`,
       `SUMMARY:${gameLabel(db, g) ? gameLabel(db, g) + ': ' : ''}${a.name} vs ${b.name}${score}`, `LOCATION:${venueOf(g)}`, 'END:VEVENT');
@@ -2400,6 +2404,7 @@ function recap(db, g) {
   if (A) return A.text;
   const a = db.teams[g.home], b = db.teams[g.away], w = winner(g);
   const W = w ? db.teams[w] : null, L = w ? db.teams[w === a.id ? b.id : a.id] : null;
+  if (wordScore(g) && W) { const bn = gameLabel(db, g) || (((db.archive && db.archive.bowls) || []).find((b) => b.slug === g.archBowl) || {}).name; return `${theT(W.name, 1)} beat ${theT(L.name)} ${scoreOf(g, w === a.id ? 'home' : 'away')} to ${scoreOf(g, w === a.id ? 'away' : 'home')}${bn ? ` in the ${bn}` : ''} at ${venueOf(g)}.`; }
   const hi = Math.max(g.homeScore, g.awayScore), lo = Math.min(g.homeScore, g.awayScore), margin = hi - lo;
   const lbl = gameLabel(db, g);
   const where = `${lbl ? `in the ${lbl === 'Exhibition' ? 'exhibition' : lbl}` : ''} at ${venueOf(g)}`.trim();
@@ -2540,7 +2545,7 @@ function aiGame(db, g) {
   const w = winner(g);
   return {
     date: g.date, type: g.type === 'playoff' ? `playoff (${bowlName(db, g.bowl)})` : g.type,
-    score: { [db.teams[g.home].name]: g.homeScore, [db.teams[g.away].name]: g.awayScore },
+    score: { [db.teams[g.home].name]: scoreOf(g, 'home'), [db.teams[g.away].name]: scoreOf(g, 'away') },
     winner: w ? db.teams[w].name : 'tie',
     plays_not_in_game_order: (g.events || []).map((e) => ({ team: db.teams[e.team]?.name, play: playLabel(e), player: e.player || 'unknown', ...(e.passer ? { [secondRole(e)]: e.passer } : {}), ...(e.type === 'TD' && e.two ? { two_point_try: e.two === 'good' ? `good${e.twoBy ? ' (' + e.twoBy + ')' : ''}, the TD was worth 8` : 'failed, the TD was worth 6' } : {}), ...(e.note ? { note: e.note } : {}) })),
     ...(g.notes ? { coach_notes: g.notes } : {}),
@@ -2985,7 +2990,7 @@ app.get('/players/:team/:pid/card', (req, res) => {
 
 app.get('/records', (req, res) => {
   const db = load();
-  const games = db.games.filter((g) => isFinal(g) && g.type !== 'exhibition');
+  const games = db.games.filter((g) => isFinal(g) && g.type !== 'exhibition' && !wordScore(g)); // word scores have no points
   const single = { td: [], pass: [], int: [] };
   for (const g of db.games.filter(isFinal)) {
     const per = {};
@@ -4491,7 +4496,7 @@ function ratingOf(db, t, p) {
 
 // The 4-team league pages (standings, Playoff picture, Archive, admin schedule tools); the old 2-team pages above step aside.
 EX = require('./extras')(app, { esc, icon, logo, layout, pageHead, load, today, shortDate, avatar, playerUrl, ratings, gameMvp, isFinal, winner, gameCard, gameLabel });
-LP = require('./leaguepages')(app, { extras: EX,  esc, icon, logo, layout, pageHead, gameCard, record, teamFull, shortDate, longDate, time12, load, save, today, requireAdmin, adminNav, TZ, pk, teamStats, gameLabel });
+LP = require('./leaguepages')(app, { extras: EX,  esc, icon, logo, layout, pageHead, gameCard, record, teamFull, shortDate, longDate, time12, load, save, today, requireAdmin, adminNav, TZ, pk, teamStats, gameLabel, scoreOf, wordScore });
 
 tts.register(app, { currentUser, requireAdmin, load }); // before /arcade/:game
 arcadeApi = require('./arcade')(app, { assetUrl, esc, icon, layout, pk, TZ, load, getDoc, putDoc, listDocs, userKey, currentUser, loadAccount, accountOf, survivorNow, ratingOf, coins, shortDate, requireAdmin, adminNav, pageHead, save, sign });
@@ -4706,6 +4711,27 @@ async function liamHelperOnce(db) {
 }
 // Dec 7, 2026: @maddox is Maddox Marsaglia's second account; the commissioner gave it the captain's access on M&M too (a team's
 // captains list can hold more than one account). Runs once.
+// Dec 8, 2026: the commissioner cancelled the day's 4-team games and the 2-team Super Bowl was played as a make-up instead:
+// No Fly Zone won "a lot" to "a little" (the words are the score; 1-0 behind them only decides the winner). Runs once.
+function dec8Once(db) {
+  db.fixes = db.fixes || {};
+  if (db.fixes.dec8) return false;
+  const day = '2026-12-08', at = new Date().toISOString();
+  // Every 4-team game that day is off, even one a team already posted a score for (the game was never played).
+  const off = db.games.filter((g) => g.era === 'four-team' && g.date === day && g.status !== 'postponed');
+  for (const g of off) { g.status = 'postponed'; g.reason = 'Cancelled'; if (g.unplayed) g.unplayed.open = false; }
+  const sb = db.games.find((g) => g.era === 'two-team' && g.archBowl === 'super-bowl');
+  const nfz = sb && [sb.home, sb.away].find((id) => { const t = db.teams[id]; return t && (/no fly zone/i.test(t.name) || t.abbr === 'NFZ'); }) || (sb && [sb.home, sb.away].includes('xavier') ? 'xavier' : null);
+  if (sb && nfz) {
+    const home = sb.home === nfz;
+    Object.assign(sb, { date: day, status: 'final', cancelled: false, reason: 'Make-up Super Bowl', homeScore: home ? 1 : 0, awayScore: home ? 0 : 1,
+      scoreText: { home: home ? 'a lot' : 'a little', away: home ? 'a little' : 'a lot' } });
+    const ab = ((db.archive && db.archive.bowls) || []).find((b) => b.slug === 'super-bowl'); if (ab) ab.date = day;
+  }
+  db.fixes.dec8 = { at, cancelled: off.map((g) => g.id), superBowl: sb ? sb.id : null, winner: nfz || null };
+  console.log('dec 8', JSON.stringify(db.fixes.dec8));
+  return true;
+}
 async function maddoxCaptainOnce(db) {
   db.fixes = db.fixes || {};
   if (db.fixes.maddoxCaptain) return;
@@ -5012,7 +5038,7 @@ if (process.env.MFL_FOURTEST) {
 }
 
 if (require.main === module && !process.env.MFL_FOURTEST) {
-  refresh().then(async (db) => { const sq = squarePedonLogo(db), a = shrinkLogos(db) || sq, b = degambleAI(db), c = fixNames(db), d = voidNov6(db), e = schoolDays(db); if (a || b || c || d || e) await save(); await revertGiftsOnce(db); await revertArcadeOnce(db); await revertLateOnce(db); await undoPacksOnce(db); await undoWeek1Once(db); await undoWeek1bOnce(db); await undoGta1Once(db); await launchFourOnce(); await liamHelperOnce(db); await maddoxCaptainOnce(db); }).catch((e) => console.error(e));
+  refresh().then(async (db) => { const sq = squarePedonLogo(db), a = shrinkLogos(db) || sq, b = degambleAI(db), c = fixNames(db), d = voidNov6(db), e = schoolDays(db), f = dec8Once(db); if (a || b || c || d || e || f) await save(); await revertGiftsOnce(db); await revertArcadeOnce(db); await revertLateOnce(db); await undoPacksOnce(db); await undoWeek1Once(db); await undoWeek1bOnce(db); await undoGta1Once(db); await launchFourOnce(); await liamHelperOnce(db); await maddoxCaptainOnce(db); }).catch((e) => console.error(e));
   versusApi.attach(app.listen(PORT, () => console.log(`MFL running on :${PORT}`)));
   scheduleAI(15000); // catch up on anything that changed while the server was down
   tts.startAuto(load); // make any missing voice clips now and every 6 hours

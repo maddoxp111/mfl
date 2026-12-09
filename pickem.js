@@ -308,6 +308,7 @@ function legResult(db, leg) {
   const g = db.games.find((x) => x.id === leg.game);
   if (!g || g.status === 'postponed') return 'void';
   if (g.betsVoid) return 'void'; // the commissioner voided every pick on this game: stakes back, nothing paid
+  if (g.scoreText) return 'void'; // a score set in words ("a lot" to "a little") has no real points to grade picks on
   const [type, a, b] = leg.key.split(':');
   // Player picks on someone who didn't play are cancelled: refunded as a single,
   // dropped from a combo (which is then paid on the picks that are left).

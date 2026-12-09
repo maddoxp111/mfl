@@ -863,3 +863,7 @@ img.av.photo{object-fit:cover;background:var(--glass2)}
 .qs-live{order:-1}
 @media(max-width:420px){.qs-live{display:none}.qs-bar-s b{font-size:15px}}
 .qs-disp summary{list-style:none;cursor:pointer;display:flex;align-items:center}.qs-disp summary::-webkit-details-marker{display:none}.qs-disp summary h2{margin:0;font:700 16px var(--sans)}.qs-disp summary .ic{margin-left:auto}
+
+/* scores set in words ("a lot" to "a little") */
+.gc-score.gc-words,.gc.big .gc-score.gc-words{font-size:22px;letter-spacing:-.02em;white-space:nowrap}
+.gh-score.gh-words{letter-spacing:-.01em;gap:10px}.gh-score.gh-words span{font-size:clamp(24px,6vw,44px);white-space:nowrap}
