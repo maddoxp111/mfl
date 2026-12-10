@@ -60,8 +60,8 @@ module.exports = function earn(app, h) {
       ['Lineup', P.fantasy || 0, nGames ? `${plural(nGames, 'game')} scored${rate !== 1 ? ` · ${fmt(rate)} coins a point` : ''}` : '', '#lineup'],
       ['Your player', playerCoins || 0, '', '#player'],
       ['Survivor', P.survivor || 0, P.survivor ? plural(P.survivor / sv.PRIZE, 'round') + ' won' : '', '#survivor'],
-      ['Arcade games', (P.arcade || 0) - h2h - career - bj, arcGames.length ? plural(arcGames.length, 'game') + ' played' : '', '#arcade'],
-      ['Hit or Stand', bj, bjN ? plural(bjN, 'hand') + ' played' : '', '#arcade'],
+      [E.EXTRAS_OFF ? 'Extras' : 'Arcade games', (P.arcade || 0) - h2h - career - bj, arcGames.length ? (E.EXTRAS_OFF ? fmt(arcGames.length) : plural(arcGames.length, 'game')) + ' played' : '', '#arcade'],
+      ...(E.EXTRAS_OFF && !bj ? [] : [['Hit or Stand', bj, bjN ? plural(bjN, 'hand') + ' played' : '', '#arcade']]),
       ['Head to Head', h2h, h2hN.length ? `${h2hN.filter((m) => m.status === 'won').length} won · ${h2hN.filter((m) => m.status === 'lost').length} lost` : '', '#h2h'],
       ['Career wins', career, '', '#career'],
       ['Daily challenges', P.challenges || 0, '', '#daily'],
@@ -213,17 +213,17 @@ module.exports = function earn(app, h) {
       const B = GAMES.blitz3d, main = E.RUN_MAIN, don = E.RUNS.don, dod = E.RUNS.dod;
       const runGames = (E.RUN_GAMES || ['blitz3d']).filter((id) => games.includes(id)).map((id) => esc(GAMES[id].name)).join(' or ');
       const factors = E.RUN_LEVELS.map((l) => `${lv(l)} ×${E.RUN_FACTOR[l]}`).join(', ');
-      const arcadeSec = section('arcade', '🕹️', 'Arcade', '/arcade', 'Play', `
-        <p class="earn-sub">${games.length} games. Beat the computer and you win coins. Every win pays, with no daily cap. Harder levels pay more. Practice is free and pays nothing.</p>
+      const arcadeSec = section('arcade', '🕹️', E.EXTRAS_OFF ? 'Extras' : 'Arcade', '/arcade', 'Play', `
+        <p class="earn-sub">${E.EXTRAS_OFF ? games.map((id) => esc(GAMES[id].name)).join(' and ') + '.' : games.length + ' games.'} Beat the computer and you win coins. Every win pays, with no daily cap. Harder levels pay more. Practice is free and pays nothing.</p>
         <div class="scroll"><table class="tbl earn-tbl arc-tbl"><thead><tr><th class="l">Win at</th>${four.map((i) => `<th>${esc(lv(i))}</th>`).join('')}</tr></thead><tbody>
         ${games.map((id) => { const G = GAMES[id], x = extra(G); return `<tr><td class="l"><a href="/arcade/${id}">${G.emoji} ${esc(G.name)}</a>${x.length ? `<small>${x.map((i) => `${esc(lv(i))} ${fmt(G.prizes[i])}`).join(' · ')}</small>` : ''}</td>${four.map((i) => `<td>${G.prizes[i] != null ? fmt(G.prizes[i]) : '–'}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>
         ${item({ t: 'Risk mode', amt: `Up to ${amt(best)}`, when: 'Any game you start',
-          p: `Put up the whole prize before you play. Win and you get the prize × ${E.LEVEL_ORDER.map((i) => `${E.RISK_MULT[i]} (${esc(lv(i))})`).join(', ')}. Lose and what you put up is gone.`, href: '/arcade', go: 'Arcade' })}
+          p: `Put up the whole prize before you play. Win and you get the prize × ${E.LEVEL_ORDER.map((i) => `${E.RISK_MULT[i]} (${esc(lv(i))})`).join(', ')}. Lose and what you put up is gone.`, href: '/arcade', go: E.EXTRAS_OFF ? 'Extras' : 'Arcade' })}
         ${item({ t: `${don.emoji} ${esc(don.name)}`, amt: `${amt(don.cash(main))} and up`, when: 'As many runs as you like',
           p: `A run of ${runGames} games with nothing up front. Win at ${esc(lv(main))} and you can cash out ${fmt(don.cash(main))}, or play one more. Each more win multiplies it by the next game's level: ${factors}. So ${fmt(don.cash(main))}, then ${fmt(Math.round(don.cash(main) * E.RUN_FACTOR[main]))}, then ${fmt(Math.round(don.cash(main) * E.RUN_FACTOR[main] ** 2))}… One loss and the run pays nothing.`, href: '/arcade/blitz3d?mode=don', go: 'Start a run' })}
         ${item({ t: `${dod.emoji} ${esc(dod.name)}`, amt: `${amt(Math.round(dod.cash(main)))} and up`, when: 'As many runs as you like',
           p: `The bold one, in ${runGames}. At ${esc(lv(main))} you put ${fmt(dod.stake(main))} at risk to cash out ${fmt(Math.round(dod.cash(main)))}, and both grow with every win (${factors}). Lose and you lose everything at risk, even if it takes you below zero.`, href: '/arcade/blitz3d?mode=dod', go: 'Start a run' })}
-        ${item({ t: `${BJM.BJ.emoji} ${esc(BJM.BJ.name)}`, amt: `Bet up to ${amt(BJM.BJ.max)}`, when: 'Every hand you win',
+        ${E.EXTRAS_OFF ? '' : item({ t: `${BJM.BJ.emoji} ${esc(BJM.BJ.name)}`, amt: `Bet up to ${amt(BJM.BJ.max)}`, when: 'Every hand you win',
           p: `Bet ${fmt(BJM.BJ.min)} to ${fmt(BJM.BJ.max)} coins a hand against the dealer (never more than you have). A win pays 1:1, a <b>21 in two cards pays ${BJM.BJ.pays.join(':')}</b> (a ${fmt(BJM.BJ.max)} bet wins ${fmt(BJM.bjWin(BJM.BJ.max))}) and a push gives your bet back. Double down (one card, twice the bet) and split pairs once. ${BJM.BJ.decks} decks shuffled every hand, the dealer stands on all 17s. Lose the hand and you lose the bet.`, href: '/arcade/hitorstand', go: 'Play Hit or Stand' })}
         ${item({ t: esc(PK.arcade.name), amt: 'Free pack', when: 'Once a day', p: `${esc(PK.arcade.desc)} ${PK.arcade.cards} cards${PK.arcade.min ? `, ${esc(R[PK.arcade.min].name)} or better guaranteed` : ''}.`, href: '/pickem/packs', go: 'Packs' })}`);
 
@@ -231,18 +231,18 @@ module.exports = function earn(app, h) {
       const DK = require('./dunkwitness').DUNK, dunkName = (A.GAMES && A.GAMES.dunk3d && A.GAMES.dunk3d.name) || '3D Dunk';
       const h2h = section('h2h', '🆚', 'Head to Head', '/arcade/blitz3d/versus', 'Challenge someone', item({ t: `Beat another player at ${esc(B.name)}`, amt: '2× your wager', when: 'Any time you are both online',
         p: "Challenge someone who's online to a live game. You both put up the same wager (or 0 for a friendly) and the winner takes both. If a game can't be settled, both wagers come back.", href: '/arcade/blitz3d/versus', go: 'Head to Head' })
-        + item({ t: `Beat another player at ${esc(dunkName)}`, amt: '2× your wager', when: 'Any time you are both online',
-          p: `Challenge someone who's online to a live 5-on-5 game with your Dunk lineups. You both put up the same wager (up to ${fmt(DK.MAX_WAGER)} coins, or 0 for a friendly) and the winner takes both. A tied game goes to overtime. Leaving a game after the first ${DK.EARLY_SECS} seconds counts as a loss. If a game can't be settled, both wagers come back.`, href: '/arcade/dunk3d/versus', go: 'Dunk Head to Head' }));
+        + (E.EXTRAS_OFF ? '' : item({ t: `Beat another player at ${esc(dunkName)}`, amt: '2× your wager', when: 'Any time you are both online',
+          p: `Challenge someone who's online to a live 5-on-5 game with your Dunk lineups. You both put up the same wager (up to ${fmt(DK.MAX_WAGER)} coins, or 0 for a friendly) and the winner takes both. A tied game goes to overtime. Leaving a game after the first ${DK.EARLY_SECS} seconds counts as a loss. If a game can't be settled, both wagers come back.`, href: '/arcade/dunk3d/versus', go: 'Dunk Head to Head' })));
 
       // ---------- Challenges and check-ins ----------
       const todayCh = A.challengeStatus(user || {}, A.today());
       const chList = (list) => `<div class="ch-grid">${list.map((c) => `<div class="chx${c.done ? ' got' : ''}"><span>${c.done ? '✓ ' : ''}${esc(c.text)}</span><b>+${fmt(c.reward)}</b></div>`).join('')}</div>`;
-      const easy = E.CHALLENGES.filter((c) => c.easy), hard = E.CHALLENGES.filter((c) => !c.easy);
-      const daily = section('daily', '✅', 'Challenges and check-ins', '/arcade', 'Arcade', `
+      const chAll = E.challengePool(A.today()), easy = chAll.filter((c) => c.easy), hard = chAll.filter((c) => !c.easy);
+      const daily = section('daily', '✅', 'Challenges and check-ins', '/arcade', E.EXTRAS_OFF ? 'Extras' : 'Arcade', `
         ${item({ t: 'Daily challenges', amt: `Up to ${amt(Math.max(...easy.map((c) => c.reward)) + hard.map((c) => c.reward).sort((a, b) => b - a).slice(0, 2).reduce((s, x) => s + x, 0))} a day`, when: '3 new ones every day',
           p: `One easy challenge and two harder ones. Coins land as soon as you finish one, no claiming needed. ${user ? 'Today:' : "Today's:"}`, x: chList(todayCh), href: '/arcade', go: 'See your progress' })}
-        <details class="earn-more"><summary>Every challenge (${E.CHALLENGES.length})</summary><small>Easy</small>${chList(easy)}<small>Harder</small>${chList(hard)}</details>
-        ${item({ t: 'Game-day check-in', amt: amt(E.CHECKIN), when: 'Every game day, 11:30 AM to 2:30 PM', p: 'Tap check in on the Arcade page while the game is on.', href: '/arcade', go: 'Check in' })}`);
+        <details class="earn-more"><summary>Every challenge (${chAll.length})</summary><small>Easy</small>${chList(easy)}<small>Harder</small>${chList(hard)}</details>
+        ${item({ t: 'Game-day check-in', amt: amt(E.CHECKIN), when: 'Every game day, 11:30 AM to 2:30 PM', p: `Tap check in on the ${E.EXTRAS_OFF ? 'Extras' : 'Arcade'} page while the game is on.`, href: '/arcade', go: 'Check in' })}`);
 
       // ---------- Achievements ----------
       const got = user ? new Set(badges.userBadges({ db, acct: pk.account(db, user), user, weeklyWins: 0, survivorWins: (acct.points.survivor || 0) / sv.PRIZE, fantasy: acct.points.fan }).map(([id]) => id)) : new Set();
@@ -269,7 +269,7 @@ module.exports = function earn(app, h) {
         item({ t: 'Sign up', amt: amt(pk.START_COINS), when: 'Once', p: 'Every new account starts with these.', href: user ? null : '/pickem/signup', go: 'Sign up' }),
         item({ t: 'Bailout', amt: amt(pk.BAILOUT_COINS), when: 'When you run out', p: `Under ${fmt(pk.BAILOUT_BELOW)} coins with no open picks, and no packs bought with coins in the last week? Claim a bailout on My picks.`, href: '/pickem/me', go: 'My picks' }),
         item({ t: 'From the commissioner', amt: 'It depends', when: 'Now and then', p: 'The commissioner can hand out coins, or fix a mistake. They show up on their own.' }),
-        item({ t: 'Refunds', amt: 'Your coins back', when: 'When needed', p: 'A postponed or voided game gives back what you played on it. An Arcade game cut off by a site update is refunded too.' }),
+        item({ t: 'Refunds', amt: 'Your coins back', when: 'When needed', p: `A postponed or voided game gives back what you played on it. ${E.EXTRAS_OFF ? 'A 3D Blitz or Modern Bowl match' : 'An Arcade game'} cut off by a site update is refunded too.` }),
       ].join(''));
 
       // ---------- Where coins go ----------
@@ -279,12 +279,12 @@ module.exports = function earn(app, h) {
         <li><b>Packs</b>: ${fmt(pp.lo)} to ${fmt(pp.hi)} coins.</li>
         <li><b>Risk mode and Double or Double</b> games you lose. Double or Double can take you below zero.</li>
         <li><b>Head to Head</b> games you lose: your wager.</li>
-        <li><b>Hit or Stand</b> hands you lose: your stake (and the extra on a double or split).</li>
+        ${E.EXTRAS_OFF ? '' : '<li><b>Hit or Stand</b> hands you lose: your stake (and the extra on a double or split).</li>'}
         ${S.picked < 0 ? `<li><b>Lineup mistakes</b>: a card loses ${fmt(Math.abs(S.picked * rate))} when its player throws an interception.</li>` : ''}
         ${neg.length ? `<li><b>Your player</b>: ${neg.map((r) => `${esc(r.label.toLowerCase())} ${signed(r.v)}`).join(', ')}.</li>` : ''}
         <li><b>Voided games</b>: if the commissioner voids a game, anything a pick on it paid is taken back.</li></ul></section>`;
 
-      const jump = [['pickem', "Pick'em"], ['lineup', 'Lineup'], ['player', 'Your player'], ['survivor', 'Survivor'], ['arcade', 'Arcade'], ['h2h', 'Head to Head'], ['daily', 'Challenges'], ['achievements', 'Achievements'], ['cards', 'Cards'], ['career', 'Career'], ['other', 'Other'], ['spend', 'Spending']];
+      const jump = [['pickem', "Pick'em"], ['lineup', 'Lineup'], ['player', 'Your player'], ['survivor', 'Survivor'], ['arcade', E.EXTRAS_OFF ? 'Extras' : 'Arcade'], ['h2h', 'Head to Head'], ['daily', 'Challenges'], ['achievements', 'Achievements'], ['cards', 'Cards'], ['career', 'Career'], ['other', 'Other'], ['spend', 'Spending']];
       const top = user ? breakdown(user, acct)
         : `<section class="card earn-cta"><div><b>Start with ${fmt(pk.START_COINS)} coins</b><span>Sign up free, then earn more every way below.</span></div><div class="earn-cta-b"><a class="btn" href="/pickem/signup?next=/coins">Sign up</a><a class="btn ghost" href="/pickem/login?next=/coins">Log in</a></div></section>`;
       res.set('Cache-Control', 'no-store').send(layout(req, 'Every way to earn coins', pageHead(`${icon('coin')} MFL coins`, 'Every way to earn coins', "Coins are free and just for fun. Here's everything that pays them: how, how much and how often.") + `<div class="wrap earn">

@@ -1235,6 +1235,18 @@ const UPDATES = [
       'No Fly Zone players get their usual win rewards (Your player and the Lineup win points). Picks on that game are refunded, since a lot to a little isn\'t a number.',
     ],
   },
+  {
+    n: 115,
+    date: '2026-12-09',
+    title: 'The Arcade is now Extras',
+    items: [
+      'The Arcade tab is now Extras, with just 3D Blitz and Modern Bowl (plus Head to Head, Career, Risk mode and the Double or Nothing runs).',
+      'Everything else is put away for now: Chess, Checkers, Connect Four, 8-Ball Pool, Trivia, Field Goal Frenzy, QB Bullseye, Flag Pull, Card Memory, 3D Dunk and Hit or Stand. They may come back later.',
+      'Coins you already won or lost in them stay exactly as they are.',
+      'From tomorrow, the daily challenges only ask for things you can still do (no more board-game, trivia or "3 different" challenges).',
+      'The free Arcade Champ Pack is now the Extras Champ Pack: win 3 times in Extras in a day.',
+    ],
+  },
 ];
 
 const latest = () => UPDATES.reduce((a, u) => (!a || u.n > a.n ? u : a), null);

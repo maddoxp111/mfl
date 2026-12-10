@@ -941,7 +941,7 @@ const PACKS = {
   gameday: { name: 'Game Day Pack', cards: 4, cost: 0, free: 'gameday', group: 'free', desc: 'Free on every day there\'s an MFL game.' },
   weekly: { name: 'Weekly Pack', cards: 5, cost: 0, free: 'weekly', group: 'free', min: 'rare', desc: '5 cards free every week, Silver or better guaranteed.' },
   prize: { name: 'Champion Pack', cards: 8, cost: 0, free: 'prize', group: 'free', min: 'epic', desc: 'Premium pack for the Picker of the Week.' },
-  arcade: { name: 'Arcade Champ Pack', cards: 5, cost: 0, free: 'arcade', group: 'free', min: 'epic', desc: 'Win 3 Arcade games in a day to unlock it.' },
+  arcade: { name: 'Extras Champ Pack', cards: 5, cost: 0, free: 'arcade', group: 'free', min: 'epic', desc: 'Win 3 times in Extras (3D Blitz or Modern Bowl) in a day to unlock it.' },
   milestone: { name: 'Collector Pack', cards: 7, cost: 0, free: 'milestone', group: 'free', min: 'epic', desc: 'Reward for collecting more different cards.' },
   standard: { name: 'Standard Pack', cards: 5, cost: 10000, group: 'core', desc: '5 cards. Any rarity can drop.' },
   value: { name: 'Value Pack', cards: 12, cost: 20500, group: 'core', desc: '12 cards for a little more than two Standard Packs.' },

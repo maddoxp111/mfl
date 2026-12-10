@@ -56,7 +56,7 @@ const GAMES = {
   fieldgoal: { name: 'Field Goal Frenzy', emoji: '🥅', tag: 'Ten kicks. Wind. Pressure.', prizes: [40, 90, 180, 320], daily: 5, minSec: 25, maxScore: 10, need: [5, 6, 7, 8] },
   bullseye: { name: 'QB Bullseye', emoji: '🎯', tag: 'Hit moving targets downfield.', prizes: [40, 90, 180, 320], daily: 5, minSec: 12, maxScore: 100, need: [8, 13, 18, 24] },
   flagpull: { name: 'Flag Pull', emoji: '🚩', tag: 'Pull flags. Don\'t touch your teammates.', prizes: [30, 80, 160, 300], daily: 5, minSec: 43, maxScore: 100 },
-  blitz3d: { name: '3D Blitz', emoji: '🏟️', tag: 'Full 3D football: pull back to throw from the QB, scramble, sprint, real catches, tackles and hurdles, a 66-play playbook with Coach\'s Choice picks, 2-minute quarters. Plus Career mode. The biggest payouts in the Arcade.', prizes: [250, 550, 1100, 2000, 3500, 2800], daily: 5, minSec: 150, maxScore: 90, isNew: true },
+  blitz3d: { name: '3D Blitz', emoji: '🏟️', tag: 'Full 3D football: pull back to throw from the QB, scramble, sprint, real catches, tackles and hurdles, a 66-play playbook with Coach\'s Choice picks, 2-minute quarters. Plus Career mode. The biggest payouts in Extras.', prizes: [250, 550, 1100, 2000, 3500, 2800], daily: 5, minSec: 150, maxScore: 90, isNew: true },
   // 3D Dunk pays like 3D Blitz: the same six levels and prizes, Risk mode and both runs (RUN_GAMES). A coin game is always
   // 2-minute quarters (only Practice picks the quarter length).
   dunk3d: { name: '3D Dunk', emoji: '🏀', tag: '5-on-5 basketball. Move, shoot, pass.', prizes: [250, 550, 1100, 2000, 3500, 2800], daily: 5, minSec: 240, maxScore: 200, isNew: true },
@@ -161,8 +161,11 @@ function settlePending(user) {
   for (const m of user.arcade || []) if (m.run && m.run.pending && m.status === 'won') { m.payout = m.run.cash; m.run.pending = false; m.run.cashedOut = true; m.run.auto = true; n++; }
   return n;
 }
-// Games still being finished stay hidden (and can't be started) until their files ship.
-const HIDDEN = new Set();
+// Hidden games can't be opened or started, and nothing on the site lists them; their code, routes and everyone's records stay,
+// so emptying a set brings a game back. Since Dec 10, 2026 the commissioner keeps only 3D Blitz and Modern Bowl (under the name
+// "Extras"): everything else is switched off here (EXTRAS_OFF also hides Hit or Stand and 3D Dunk Head to Head).
+const EXTRAS_OFF = true;
+const HIDDEN = new Set(EXTRAS_OFF ? ['dunk3d', 'chess', 'pool', 'trivia', 'checkers', 'connect4', 'fieldgoal', 'bullseye', 'flagpull', 'memory'] : []);
 const ORDER = ['blitz3d', 'bowl', 'dunk3d', 'chess', 'pool', 'trivia', 'checkers', 'connect4', 'fieldgoal', 'bullseye', 'flagpull', 'memory'].filter((g) => !HIDDEN.has(g));
 const CPU_TEAMS = [
   { name: 'JV Squad', abbr: 'JV', color: '#64748b', color2: '#e2e8f0' },
@@ -311,24 +314,29 @@ function matchNet(m) {
 // ---------- daily challenges ----------
 const CHALLENGES = [
   { id: 'picks2', text: 'Make 2 picks', reward: 75, easy: true, need: 2, count: (d) => d.bets },
-  { id: 'arcade3', text: 'Play 3 Arcade games', reward: 100, easy: true, need: 3, count: (d) => d.played },
+  { id: 'arcade3', text: 'Play 3 times in Extras', reward: 100, easy: true, need: 3, count: (d) => d.played },
   { id: 'lineup', text: 'Save your Lineup', reward: 60, easy: true, need: 1, count: (d) => d.lineups },
   { id: 'pack', text: 'Open a pack', reward: 60, easy: true, need: 1, count: (d) => d.packs },
-  { id: 'win1', text: 'Win an Arcade game', reward: 120, need: 1, count: (d) => d.wins },
-  { id: 'win3', text: 'Win 3 Arcade games', reward: 220, need: 3, count: (d) => d.wins },
-  { id: 'bowlwin', text: 'Win a football game (3D Blitz or Modern Bowl)', reward: 200, need: 1, count: (d) => (d.winsBy.bowl || 0) + (d.winsBy.blitz3d || 0) },
-  { id: 'bowltd', text: 'Score 3 TDs in one football game (3D Blitz or Modern Bowl)', reward: 150, need: 3, count: (d) => d.bowlTds },
-  { id: 'prowin', text: 'Win any game on Pro or harder', reward: 160, need: 1, count: (d) => d.proWins },
-  { id: 'risk', text: 'Win a game in Risk mode', reward: 200, need: 1, count: (d) => d.riskWins },
+  { id: 'win1', text: 'Win once in Extras', reward: 120, need: 1, count: (d) => d.wins },
+  { id: 'win3', text: 'Win 3 times in Extras', reward: 220, need: 3, count: (d) => d.wins },
+  { id: 'bowlwin', text: 'Win at 3D Blitz or Modern Bowl', reward: 200, need: 1, count: (d) => (d.winsBy.bowl || 0) + (d.winsBy.blitz3d || 0) },
+  { id: 'bowltd', text: 'Score 3 TDs in one 3D Blitz or Modern Bowl match', reward: 150, need: 3, count: (d) => d.bowlTds },
+  { id: 'prowin', text: 'Win in Extras on Pro or harder', reward: 160, need: 1, count: (d) => d.proWins },
+  { id: 'risk', text: 'Win in Risk mode', reward: 200, need: 1, count: (d) => d.riskWins },
   { id: 'board', text: 'Win at Chess, Checkers or Connect Four', reward: 150, need: 1, count: (d) => (d.winsBy.chess || 0) + (d.winsBy.checkers || 0) + (d.winsBy.connect4 || 0) },
   { id: 'trivia', text: 'Get 6 trivia questions right in one game', reward: 120, need: 6, count: (d) => d.triviaBest },
   { id: 'variety', text: 'Play 3 different Arcade games', reward: 140, need: 3, count: (d) => d.kinds },
 ];
 const CH_START = '2026-10-29';
+// From this day on, challenges that need a hidden game aren't picked (earlier days keep the full list, so no past reward changes).
+const CH_TRIM_FROM = '2026-12-10';
+const CH_NEEDS_HIDDEN = new Set(['board', 'trivia', 'variety']);
 const CHECKIN = 150; // coins for the game-day check-in
 function hashNum(s) { return parseInt(crypto.createHash('sha1').update(String(s)).digest('hex').slice(0, 8), 16); }
+const challengePool = (day) => (EXTRAS_OFF && day >= CH_TRIM_FROM ? CHALLENGES.filter((c) => !CH_NEEDS_HIDDEN.has(c.id)) : CHALLENGES);
 function challengesFor(day) {
-  const easy = CHALLENGES.filter((c) => c.easy), hard = CHALLENGES.filter((c) => !c.easy);
+  const pool = challengePool(day);
+  const easy = pool.filter((c) => c.easy), hard = pool.filter((c) => !c.easy);
   const h = hashNum('mfl-ch:' + day);
   const a = hard[h % hard.length], b = hard[(h >>> 8) % hard.length] === a ? hard[((h >>> 8) + 1) % hard.length] : hard[(h >>> 8) % hard.length];
   return [easy[(h >>> 16) % easy.length], a, b];
@@ -885,8 +893,8 @@ module.exports = function arcade(app, h) {
     </section>`;
   }
   const WAYS = [
-    ['🏈', 'Arcade games', 'Win any Arcade game. Risk mode multiplies it up to 5×.'],
-    [BJ.emoji, 'Hit or Stand', `Play up to ${fmt(BJ.max)} a hand. A win pays 1:1, 21 in two cards ${BJ.pays.join(':')}.`],
+    ['🏈', 'Extras', EXTRAS_OFF ? 'Win at 3D Blitz or Modern Bowl. Risk mode multiplies it up to 7×.' : 'Win any Arcade game. Risk mode multiplies it up to 5×.'],
+    ...(EXTRAS_OFF ? [] : [[BJ.emoji, 'Hit or Stand', `Play up to ${fmt(BJ.max)} a hand. A win pays 1:1, 21 in two cards ${BJ.pays.join(':')}.`]]),
     ['✅', 'Daily challenges', 'Three new challenges every day.'],
     ['📍', 'Game-day check-in', `+${CHECKIN} for showing up on game days.`],
     ['🏆', 'Achievements', '+150 for every achievement you unlock.'],
@@ -902,30 +910,32 @@ module.exports = function arcade(app, h) {
       const name = currentUser(req);
       const { user, acct } = await loadAccount(db, name);
       const BIG_TILES = ['blitz3d', 'bowl', 'dunk3d']; // the full-width banners at the top
+      const DK = EXTRAS_OFF ? '' : ' and 3D Dunk';
       const tile = (id) => { const G = GAMES[id];
         if (G.practiceOnly) return `<a class="arc-tile dk-tile" href="/arcade/${id}"><span class="arc-emoji">${G.emoji}</span><div><b>${esc(G.name)}${G.isNew ? ' <span class="arc-new">NEW</span>' : ''}</b><small>${esc(G.tag)}</small></div><span class="arc-pay dk-po">Practice only for now</span></a>`; // a practice-only game promises no coins
         return `<a class="arc-tile ${BIG_TILES.includes(id) ? 'big' : ''}" href="/arcade/${id}"><span class="arc-emoji">${G.emoji}</span><div><b>${esc(G.name)}${G.isNew ? ' <span class="arc-new">NEW</span>' : ''}</b><small>${esc(G.tag)}</small></div><span class="arc-pay">Up to ${fmt(Math.max(...G.prizes.map((p, i) => Math.round(p * RISK_MULT[i]))))}</span>${user ? `<span class="arc-left">${paidToday(user, id)} paid ${paidToday(user, id) === 1 ? 'win' : 'wins'} today</span>` : ''}</a>`; };
       const bjTile = `<a class="arc-tile" href="/arcade/hitorstand"><span class="arc-emoji">${BJ.emoji}</span><div><b>${esc(BJ.name)} <span class="arc-new">NEW</span></b><small>${esc(BJ.tag)}</small></div><span class="arc-pay">21 in two cards pays ${BJ.pays.join(':')}</span></a>`;
-      const tiles = ORDER.map(tile); tiles.splice(Math.max(...BIG_TILES.map((g) => ORDER.indexOf(g))) + 1, 0, bjTile); // after the big tiles
+      const tiles = ORDER.map(tile); if (!EXTRAS_OFF) tiles.splice(Math.max(...BIG_TILES.map((g) => ORDER.indexOf(g))) + 1, 0, bjTile); // after the big tiles
       const recent = user ? (user.arcade || []).filter((m) => m.status !== 'open').slice(-6).reverse() : [];
-      res.send(layout(req, 'Arcade', `<section class="arc-hero"><div class="wrap">
+      res.send(layout(req, 'Extras', `<section class="arc-hero"><div class="wrap">
           <div class="arc-hero-in">
-            <div><div class="kicker">${icon('star')} New · MFL Arcade</div><h1>Play games.<br>Win coins.</h1>
-              <p>${ORDER.filter((g) => !GAMES[g].practiceOnly).length} games plus Hit or Stand (up to ${fmt(BJ.max)} a hand), 4 levels each (6 in 3D Blitz and 3D Dunk: Hall of Fame and GOAT past Legend), Risk mode for up to ${Math.max(...RISK_MULT)}× the coins, and two runs in 3D Blitz and 3D Dunk: Double or Nothing and Double or Double.</p>
+            <div>${EXTRAS_OFF ? `<div class="kicker">${icon('star')} MFL Extras</div><h1>3D Blitz and Modern Bowl.</h1>
+              <p>Football with the league's teams and your Lineup. 4 levels (6 in 3D Blitz: Hall of Fame and GOAT past Legend), Risk mode for up to ${Math.max(...RISK_MULT)}× the coins, live Head to Head, MFL Career, and two runs in 3D Blitz: Double or Nothing and Double or Double.</p>` : `<div class="kicker">${icon('star')} New · MFL Arcade</div><h1>Play games.<br>Win coins.</h1>
+              <p>${ORDER.filter((g) => !GAMES[g].practiceOnly).length} games plus Hit or Stand (up to ${fmt(BJ.max)} a hand), 4 levels each (6 in 3D Blitz and 3D Dunk: Hall of Fame and GOAT past Legend), Risk mode for up to ${Math.max(...RISK_MULT)}× the coins, and two runs in 3D Blitz and 3D Dunk: Double or Nothing and Double or Double.</p>`}
               <div class="arc-cta"><a class="btn" href="/arcade/blitz3d?mode=don">${RUNS.don.emoji} Double or Nothing</a><a class="btn ghost" href="/arcade/blitz3d/versus">🆚 Head to Head</a><a class="btn ghost" href="/career">MFL Career</a>${user ? `<span class="arc-bal">${coins(acct.balance)}</span>` : `<a class="btn ghost" href="/pickem/signup">Sign up free</a>`}</div></div>
             <div class="arc-hero-art" aria-hidden="true"><div class="px-field"><i></i><i></i><i></i><i></i><b></b></div></div>
           </div></div></section>
         <div class="wrap">${req.query.m === 'checkin' ? '<div class="toast">Checked in ✓</div>' : ''}
           <div class="arc-grid">${tiles.join('')}</div>
           <div class="home-grid"><div class="col">${earnList(user, db)}
-            ${recent.length ? `<section class="card"><div class="card-h"><h2>Your recent games</h2></div><ol class="lb">${recent.map((m) => `<li><b>${esc(GAMES[m.game]?.name || (m.game === 'blackjack' ? BJ.name : m.game))}</b>${m.game === 'blackjack' ? `<small>${esc(bjMod.detail(m))}</small><span class="${matchNet(m) > 0 ? 'up' : 'down'}">${matchNet(m) > 0 ? '+' + fmt(matchNet(m)) : matchNet(m) ? fmt(matchNet(m)) : 'Push'}</span></li>` : `<small>${m.versus ? `Head to Head vs @${esc(m.versus.opp)}` : LEVELS[m.level]}${m.risk ? ' · Risk' : ''}${m.run ? ` · ${RUNS[m.run.mode].name} · game ${m.run.step}` : ''}</small><span class="${m.status === 'won' ? 'up' : 'down'}">${m.status === 'void' ? 'Refunded' : m.versus && !m.stake ? (m.status === 'won' ? 'Win' : 'Loss') : m.status === 'open' && m.run ? 'In progress' : m.run && m.run.pending ? 'Choice waiting' : m.run && m.run.rolled ? 'Played on' : m.status === 'won' ? '+' + fmt(matchNet(m)) : matchNet(m) ? fmt(matchNet(m)) : 'Loss'}</span></li>`}`).join('')}</ol></section>` : ''}</div>
+            ${recent.length ? `<section class="card"><div class="card-h"><h2>${EXTRAS_OFF ? 'Your recent results' : 'Your recent games'}</h2></div><ol class="lb">${recent.map((m) => `<li><b>${esc(GAMES[m.game]?.name || (m.game === 'blackjack' ? BJ.name : m.game))}</b>${m.game === 'blackjack' ? `<small>${esc(bjMod.detail(m))}</small><span class="${matchNet(m) > 0 ? 'up' : 'down'}">${matchNet(m) > 0 ? '+' + fmt(matchNet(m)) : matchNet(m) ? fmt(matchNet(m)) : 'Push'}</span></li>` : `<small>${m.versus ? `Head to Head vs @${esc(m.versus.opp)}` : LEVELS[m.level]}${m.risk ? ' · Risk' : ''}${m.run ? ` · ${RUNS[m.run.mode].name} · game ${m.run.step}` : ''}</small><span class="${m.status === 'won' ? 'up' : 'down'}">${m.status === 'void' ? 'Refunded' : m.versus && !m.stake ? (m.status === 'won' ? 'Win' : 'Loss') : m.status === 'open' && m.run ? 'In progress' : m.run && m.run.pending ? 'Choice waiting' : m.run && m.run.rolled ? 'Played on' : m.status === 'won' ? '+' + fmt(matchNet(m)) : matchNet(m) ? fmt(matchNet(m)) : 'Loss'}</span></li>`}`).join('')}</ol></section>` : ''}</div>
             <div class="col"><section class="card"><div class="card-h"><h2>Every way to earn coins</h2></div><div class="ways">${WAYS.map(([e, t, d]) => `<div><span>${e}</span><b>${t}</b><small>${d}</small></div>`).join('')}</div></section>
-            <section class="card"><div class="card-h"><h2>How Arcade coins work</h2></div><ul class="how">
-              <li>Pick a level: Rookie, Pro, All-Pro or Legend, and in 3D Blitz and 3D Dunk also Hall of Fame and GOAT. Harder levels pay more.</li>
-              <li><b>Risk mode:</b> you put up the whole prize up front. Win and you get the prize × ${RISK_MULT.slice(0, 4).join(' / ')} (by level; ×${RISK_MULT[5]} at Hall of Fame and ×${RISK_MULT[4]} at GOAT in 3D Blitz and 3D Dunk). Lose and every coin you put up is gone.</li>
-              <li><b>Double or Nothing (3D Blitz and 3D Dunk):</b> nothing up front. After every win, cash out or play one more; the next game's level sets the multiplier: Legend ×1.5, Hall of Fame ×2 (the main one), GOAT ×2.5. From Hall of Fame: ${fmt(RUNS.don.cash(5))}, then ${fmt(RUNS.don.cash(5) * 2)}, ${fmt(RUNS.don.cash(5) * 4)}… One loss and the run pays nothing.</li>
-              <li><b>Double or Double (3D Blitz and 3D Dunk):</b> from Hall of Fame, ${fmt(RUNS.dod.stake(5))} at risk to cash out ${fmt(Math.round(RUNS.dod.cash(5)))} (Legend: ${fmt(RUNS.dod.stake(3))} to cash out ${fmt(RUNS.dod.cash(3))}; GOAT: ${fmt(RUNS.dod.stake(4))} to cash out ${fmt(RUNS.dod.cash(4))}), and the risk grows with the cash-out, ×1.5, ×2 or ×2.5 a game. The risk is never capped by your balance: lose and you go into debt.</li>
-              <li>Leaving or refreshing a game counts as a loss, except a game of a 3D Blitz run (Double or Nothing / Double or Double): that one you can continue later, right where you left it. (A 3D Dunk run game can't be continued: leaving it is a loss.)</li>
+            <section class="card"><div class="card-h"><h2>${EXTRAS_OFF ? 'How Extras coins work' : 'How Arcade coins work'}</h2></div><ul class="how">
+              <li>Pick a level: Rookie, Pro, All-Pro or Legend, and in 3D Blitz${DK} also Hall of Fame and GOAT. Harder levels pay more.</li>
+              <li><b>Risk mode:</b> you put up the whole prize up front. Win and you get the prize × ${RISK_MULT.slice(0, 4).join(' / ')} (by level; ×${RISK_MULT[5]} at Hall of Fame and ×${RISK_MULT[4]} at GOAT in 3D Blitz${DK}). Lose and every coin you put up is gone.</li>
+              <li><b>Double or Nothing (3D Blitz${DK}):</b> nothing up front. After every win, cash out or play one more; the next one's level sets the multiplier: Legend ×1.5, Hall of Fame ×2 (the main one), GOAT ×2.5. From Hall of Fame: ${fmt(RUNS.don.cash(5))}, then ${fmt(RUNS.don.cash(5) * 2)}, ${fmt(RUNS.don.cash(5) * 4)}… One loss and the run pays nothing.</li>
+              <li><b>Double or Double (3D Blitz${DK}):</b> from Hall of Fame, ${fmt(RUNS.dod.stake(5))} at risk to cash out ${fmt(Math.round(RUNS.dod.cash(5)))} (Legend: ${fmt(RUNS.dod.stake(3))} to cash out ${fmt(RUNS.dod.cash(3))}; GOAT: ${fmt(RUNS.dod.stake(4))} to cash out ${fmt(RUNS.dod.cash(4))}), and the risk grows with the cash-out, ×1.5, ×2 or ×2.5 a game. The risk is never capped by your balance: lose and you go into debt.</li>
+              <li>${EXTRAS_OFF ? 'Leaving or refreshing a match counts as a loss, except in a 3D Blitz run (Double or Nothing / Double or Double): that one you can continue later, right where you left it.' : 'Leaving or refreshing a game counts as a loss, except a game of a 3D Blitz run (Double or Nothing / Double or Double): that one you can continue later, right where you left it. (A 3D Dunk run game can\'t be continued: leaving it is a loss.)'}</li>
               <li>Every win pays, as many as you can get. <b>Practice</b> is always free and unlimited.</li></ul></section></div></div>
         </div>`));
     } catch (e) { next(e); }
@@ -1045,7 +1055,7 @@ module.exports = function arcade(app, h) {
       const hasLu = !!(user && mine), hasAuto = !!(user && !mine && pool.length >= DUNK_KEEP);
       const lvlName = (i) => LEVELS[i];
       res.send(layout(req, G.name, `<div class="wrap arc-page dk-page">
-        <div class="arc-head"><a href="/arcade" class="muted sm">${icon('arrow')} Arcade</a><h1><span>${G.emoji}</span> ${esc(G.name)}</h1><p class="muted">5-on-5 basketball. Move, shoot, pass.</p>${user && acct ? `<span class="arc-bal">${coins(acct.balance)}</span>` : ''}</div>
+        <div class="arc-head"><a href="/arcade" class="muted sm">${icon('arrow')} ${EXTRAS_OFF ? 'Extras' : 'Arcade'}</a><h1><span>${G.emoji}</span> ${esc(G.name)}</h1><p class="muted">5-on-5 basketball. Move, shoot, pass.</p>${user && acct ? `<span class="arc-bal">${coins(acct.balance)}</span>` : ''}</div>
         <section class="card arc-setup dk-quick"><form id="arcSetup">
           ${pending ? `<div class="run-wait" id="runWait"><b>${pi.emoji} Your ${pi.name} run is waiting.</b><span>You won game ${pi.step}. Cash out ${fmt(pi.cash)}, or play one more for ${((xs) => xs.slice(0, -1).join(', ') + ' or ' + xs[xs.length - 1])(RUN_LEVELS.map((l) => `${fmt(pi.next[l].cash)} at ${LEVELS[l]}`))}.</span><button type="button" class="btn" id="runResume">Decide now</button></div>` : ''}
           <button type="submit" class="btn arc-go dk-play">🏀 <span data-label>Play</span></button>
@@ -1146,6 +1156,7 @@ module.exports = function arcade(app, h) {
   app.get('/arcade/:game', async (req, res, next) => {
     try {
       const id = req.params.game, G = !HIDDEN.has(id) && GAMES[id];
+      if (HIDDEN.has(id) && GAMES[id]) return res.redirect(302, '/arcade'); // switched off (EXTRAS_OFF): back to Extras
       if (!G) return next();
       const db = load();
       const name = currentUser(req);
@@ -1166,7 +1177,7 @@ module.exports = function arcade(app, h) {
         ? `<b>Hall of Fame is the main level, nothing up front.</b> Win and choose: cash out, or play one more. The next game's level sets the multiplier: Legend ×1.5, Hall of Fame ×2, GOAT ×2.5. From Hall of Fame that is ${fmt(c)}, then ${fmt(c * 2)}, ${fmt(c * 4)} and up (a Legend start begins at ${fmt(R.cash(3))}, GOAT at ${fmt(R.cash(4))}). One loss and the run pays nothing.`
         : `<b>Hall of Fame is the main level, your coins on the line.</b> From Hall of Fame, ${fmt(r)} at risk to cash out ${fmt(c)} (Legend: ${fmt(R.stake(3))} to cash out ${fmt(R.cash(3))}; GOAT: ${fmt(R.stake(4))} to cash out ${fmt(R.cash(4))}). After every win: cash out, or play one more and both grow by the next game's level, ×1.5 at Legend, ×2 at Hall of Fame, ×2.5 at GOAT. The risk is never capped by your balance. Lose and you go into debt.`}</div>`; }).join('');
       res.send(layout(req, G.name, `<div class="wrap arc-page">
-        <div class="arc-head"><a href="/arcade" class="muted sm">${icon('arrow')} Arcade</a><h1><span>${G.emoji}</span> ${esc(G.name)}</h1><p class="muted">${esc(G.tag)}</p>${user ? `<span class="arc-bal">${coins(acct.balance)}</span>` : ''}</div>
+        <div class="arc-head"><a href="/arcade" class="muted sm">${icon('arrow')} ${EXTRAS_OFF ? 'Extras' : 'Arcade'}</a><h1><span>${G.emoji}</span> ${esc(G.name)}</h1><p class="muted">${esc(G.tag)}</p>${user ? `<span class="arc-bal">${coins(acct.balance)}</span>` : ''}</div>
         ${id === 'blitz3d' ? `<a class="card bf-promo" href="/career/blitz"><span class="bf-promo-e">🏆</span><div><b>Career mode</b><small>Coach your Metcalf team against the McLean County schools: home games at Metcalf, away games at their fields, then State at Hancock Stadium and Nationals. Recruiting, upgrades, records. 3 save slots. Every 3D win pays coins.</small></div><span class="btn">Play Career ${icon('arrow')}</span></a>
           <a class="card bf-promo" href="/arcade/blitz3d/versus"><span class="bf-promo-e">🆚</span><div><b>Head to Head</b><small>Play another MFL player live, your Lineup against theirs. Put coins on it (the winner takes both wagers) or play a friendly.</small></div><span class="btn">Find a game ${icon('arrow')}</span></a>` : ''}
         ${id === 'bowl' ? '<section class="card bowl-career-promo" style="padding:20px;margin-bottom:20px"><h2>MFL Football Career</h2><p class="muted">Lead a Metcalf team through a McLean County season. Develop players, build your program, and chase the County Cup.</p><a class="btn" href="/career/bowl">Play Career →</a></section><style>body.arc-playing .bowl-career-promo{display:none}</style>' : ''}
@@ -1432,6 +1443,8 @@ module.exports = function arcade(app, h) {
   return { GAMES, ORDER, LEVELS, LEVEL_ORDER, RISK_MULT, POSITIONS, POS_LABEL, arcadeCoins, challengeStatus, challengeDays, today, playerAttrs, bowlPlayer, bowlTeam, myLineup, realLineup, blitzData, dunkData, dunkMine, dunkLineupCards, dunkAutoCards, dunkTeamFor, dunkPreview };
 };
 module.exports.GAMES = GAMES;
+module.exports.EXTRAS_OFF = EXTRAS_OFF;
+module.exports.HIDDEN = HIDDEN;
 module.exports.POSITIONS = POSITIONS;
 module.exports.POS_LABEL = POS_LABEL;
 module.exports.LINEUP_POS = POSITIONS;
@@ -1445,4 +1458,4 @@ module.exports.cardAttrs = cardAttrs;
 module.exports.bbBaseOf = bbBaseOf;
 module.exports.bbCardAttrs = bbCardAttrs;
 // For the /coins page (earn.js): what everything pays, read from the values above.
-module.exports.EARN = { LEVELS, LEVEL_ORDER, RISK_MULT, ORDER, CHALLENGES, CHECKIN, RUNS, RUN_GAMES, RUN_LEVELS, RUN_MAIN, RUN_FACTOR, matchNet };
+module.exports.EARN = { LEVELS, LEVEL_ORDER, RISK_MULT, ORDER, CHALLENGES, challengePool, EXTRAS_OFF, CHECKIN, RUNS, RUN_GAMES, RUN_LEVELS, RUN_MAIN, RUN_FACTOR, matchNet };

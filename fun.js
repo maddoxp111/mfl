@@ -4,6 +4,9 @@ const cards = require('./cards');
 const sv = require('./survivor');
 const crypto = require('crypto');
 
+// Extras switched off (arcade.js EXTRAS_OFF): 3D Dunk is hidden, so the card back drops its Basketball tab.
+const dunkOff = () => { try { return !!require('./arcade').EXTRAS_OFF; } catch { return false; } };
+
 module.exports = function fun(app, h) {
   const { esc, icon, logo, avatar, coins, layout, pickHead, pickNav, pk, TZ } = h;
   const R = cards.RARITIES;
@@ -140,7 +143,7 @@ module.exports = function fun(app, h) {
     const bits = Object.entries(tot).filter(([, v]) => v).sort((x, y) => y[1] - x[1]).map(([k, v]) => `<i class="${v > 0 ? 'up' : 'down'}" title="${esc(attrName(k))}">${v > 0 ? '+' : '−'}${Math.abs(v)} ${lab(k)}</i>`);
     const perks = cs.map(({ c, pos }) => { const P = perkOfCard(c); return P ? `<li><b>${esc(pos)} · ${esc(P.name)}</b>${P.lv > 1 ? ` <span class="muted sm">level ${P.lv}</span>` : ''} <span class="muted sm">${esc(c.p.name)}, ${esc(c.label)}</span><small>${esc(P.text)} (${esc(P.when)}).</small></li>` : ''; }).join('');
     return `<details class="lineup-fx" open><summary><b>${esc(title)}</b></summary>
-      <p class="muted sm">Lineup overall <b>${Math.round(ovrSum / cs.length)}</b>. Every card plays at its overall in the Arcade; all ${cs.length} added up, your players' ratings change by:</p><div class="fx-tot">${bits.join(' ') || '<span class="muted">No changes</span>'}</div>
+      <p class="muted sm">Lineup overall <b>${Math.round(ovrSum / cs.length)}</b>. Every card plays at its overall in ${dunkOff() ? '3D Blitz and Modern Bowl' : 'the Arcade'}; all ${cs.length} added up, your players' ratings change by:</p><div class="fx-tot">${bits.join(' ') || '<span class="muted">No changes</span>'}</div>
       <ul class="perk-list">${perks}</ul></details>`;
   }
   h.lineupFx = lineupFx;
@@ -208,15 +211,15 @@ module.exports = function fun(app, h) {
       ['Player rating', esc(pr)], ['Build', esc(BUILD_NAME[build] || build)], ...(c.one || c.rarity === 'doh' ? [['Serial', '1 of 1']] : [])];
     return `<div class="mb"><div class="mb-h">${logo(c.t, 18)}<div><b>${esc(c.p.name)}</b><small>${esc(c.t.name)}${pos ? ' · ' + esc(pos) : ''}${c.p.number ? ' · #' + esc(c.p.number) : ''}</small></div></div>
       <div class="mb-lab"><span class="rar-tag r-${c.rarity}">${esc(c.rarityName)}</span><span>${esc(c.label)}</span></div>
-      <div class="mb-sport" role="tablist" aria-label="Sport"><button type="button" role="tab" data-mbs="fb" aria-selected="true" aria-label="Football">🏈<span class="mbs-t"> Football</span></button><button type="button" role="tab" data-mbs="bb" aria-selected="false" aria-label="Basketball">🏀<span class="mbs-t"> Basketball</span></button></div>
+      ${dunkOff() ? '' : `<div class="mb-sport" role="tablist" aria-label="Sport"><button type="button" role="tab" data-mbs="fb" aria-selected="true" aria-label="Football">🏈<span class="mbs-t"> Football</span></button><button type="button" role="tab" data-mbs="bb" aria-selected="false" aria-label="Basketball">🏀<span class="mbs-t"> Basketball</span></button></div>`}
       <div class="mb-fbx">
-      <p class="mb-ovr"><b>${ovr}</b><span><small>Overall</small>Plays at ${ovr} in the Arcade. ${esc(c.p.name.split(' ')[0])} is ${/^(8|11|18)/.test(String(pr)) && String(pr).length === 2 ? 'an' : 'a'} ${pr}: skills ${ovr === pr ? 'about the same' : `${ovr > pr ? '+' : '−'}${Math.abs(ovr - pr)} on average`}.</span></p>
+      <p class="mb-ovr"><b>${ovr}</b><span><small>Overall</small>Plays at ${ovr} in ${dunkOff() ? '3D Blitz and Modern Bowl' : 'the Arcade'}. ${esc(c.p.name.split(' ')[0])} is ${/^(8|11|18)/.test(String(pr)) && String(pr).length === 2 ? 'an' : 'a'} ${pr}: skills ${ovr === pr ? 'about the same' : `${ovr > pr ? '+' : '−'}${Math.abs(ovr - pr)} on average`}.</span></p>
       <dl class="mb-meta">${meta.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
       <div class="mb-attrs"><div class="mb-a mb-ah"><span>${est ? 'Ratings (est.)' : 'Ratings'}</span><i>Base</i><em>Card</em><b>Now</b></div>${rows}</div>
       ${(() => { const P = perkOfCard(c); return P ? `<p class="mb-perk"><b>Perk · ${esc(P.name)}${P.lv > 1 ? ` · level ${P.lv}` : ''}</b>${esc(P.text)}. <span class="muted">When: ${esc(P.when)}.</span></p>` : ''; })()}
       ${(() => { const S = cards.superstarOf ? cards.superstarOf(ovr, pos, ca && ca.attr) : null; return S ? `<p class="mb-perk"><b>3D Blitz · ${esc(S.tier)} (${ovr})</b>${ovr >= 99 ? 'A shimmering 99 badge and a white-gold glow' : 'A gold OVR badge and a gold glow'}, a callout on big plays${S.ability ? `. ${esc(S.ability.name)}${pos ? ` at ${esc(pos)}` : ''}: ${esc(S.ability.text)}` : ''}.</p>` : ''; })()}
       <p class="mb-fx"><b>In game</b> ${effectWords(c, fx)}</p>
-      </div>${bbBack(db, c)}
+      </div>${dunkOff() ? '' : bbBack(db, c)}
       <p class="mb-tier"><b>${esc(tierOfCard(c).rarity || c.rarityName)} tier · ${esc(tierOfCard(c).name)}</b>${esc(tierOfCard(c).text)}</p>
       <p class="mb-fan"><b>Fantasy</b> ${c.mult}× points${c.flat ? ` · +${c.flat} every game` : ''}${c.spec ? ` · ${esc(cards.SPECIALTIES[c.spec].desc)}` : ''}</p>
       ${c.quote ? `<p class="mb-q">“${esc(c.quote)}”</p>` : ''}</div>`;
@@ -366,7 +369,7 @@ module.exports = function fun(app, h) {
         ${total ? '' : `<a class="card promo" href="/pickem/packs"><div>${icon('star')}</div><div><b>Open your free Starter Pack</b><span>${cards.LINEUP_SIZE} cards: a full Lineup that earns coins every game.</span></div>${icon('arrow')}</a>`}
         <section class="card lineup-card" id="lineupCard">
           <div class="card-h"><h2>Lineup</h2><span class="muted sm">${g ? `Plays in ${esc(h.matchName(db, g))} · ${esc(h.shortDate(g.date))} · locks ${h.time12(pk.lockTime(g))}` : 'No game scheduled'}</span></div>
-          <p class="muted sm">Pick ${cards.LINEUP_SIZE} cards of different players, one per position. Every game they play, your cards score fantasy points × their multiplier, paid in coins (the same coins as Pick'em). In the Arcade your QB throws, the RB runs, WRs and the TE catch, UTIL and OL block, and every card plays at its overall (the big number on the front; flip a card to see its exact ratings). Your Lineup carries over until you change it.</p>
+          <p class="muted sm">Pick ${cards.LINEUP_SIZE} cards of different players, one per position. Every game they play, your cards score fantasy points × their multiplier, paid in coins (the same coins as Pick'em). In ${dunkOff() ? '3D Blitz and Modern Bowl' : 'the Arcade'} your QB throws, the RB runs, WRs and the TE catch, UTIL and OL block, and every card plays at its overall (the big number on the front; flip a card to see its exact ratings). Your Lineup carries over until you change it.</p>
           <p class="lu-score sm"><b>Points</b> ${scoreLine}. Every point pays ${cards.COINS_PER_POINT} coins: a QB with 10 TD passes on a Base card scores ${10 * S.pass} points, ${(10 * S.pass * cards.COINS_PER_POINT).toLocaleString('en-US')} coins.</p>
           <p class="lu-m7 sm"><span class="m7b">Wildcat Blacktop: 7 on 7</span> In 3D Blitz on Wildcat Blacktop (the normal-size field) only your QB, RB, WR1-3, TE and OL1 (the center) play. UTIL1, UTIL2, OL2 and OL3 sit, and the defense has one lineman. On the big field it is a full 11 on 11.</p>
           <p class="lu-how sm"><b>Tap a spot</b>, then pick a player. Tap a filled spot, then another spot to swap them (or drag on a computer). Tap a spot twice to empty it.</p>
@@ -573,7 +576,7 @@ module.exports = function fun(app, h) {
     if (db.games.some((g) => g.date === day && g.status !== 'postponed') && !has('gameday', day)) out.push({ type: 'gameday', key: day, note: "It's game day!" });
     if (!has('weekly', wk)) out.push({ type: 'weekly', key: wk, note: `Week of ${h.shortDate(wk)}` });
     const arcWins = (user.arcade || []).filter((m) => m.status === 'won' && m.game !== 'blackjack' && m.local?.slice(0, 10) === day).length; // Blackjack hands don't count
-    if (arcWins >= 3 && !has('arcade', day)) out.push({ type: 'arcade', key: day, note: 'You won 3 Arcade games today!' });
+    if (arcWins >= 3 && !has('arcade', day)) out.push({ type: 'arcade', key: day, note: dunkOff() ? 'You won 3 times in Extras today!' : 'You won 3 Arcade games today!' });
     return out;
   }
   // 1/1 cards someone already owns.
@@ -694,12 +697,12 @@ module.exports = function fun(app, h) {
     const nGames = P.fan && P.fan.results ? P.fan.results.length : 0;
     const row = (label, n, sub, cls) => `<div${cls ? ` class="${cls}"` : ''}><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><b class="${n > 0 ? 'up' : n < 0 ? 'down' : 'zero'}">${sg(n)}</b></div>`;
     return `<div class="card pts-break"><div class="card-h"><h2>${icon('coin')} Your coins</h2><b class="big">${f(acct.balance)}</b></div>
-      <p class="muted sm">Coins are the only currency: the same coins you win in Pick'em are earned by your Lineup and the Arcade and spent on packs.</p>
+      <p class="muted sm">Coins are the only currency: the same coins you win in Pick'em are earned by your Lineup and ${dunkOff() ? 'Extras' : 'the Arcade'} and spent on packs.</p>
       <div class="pb-rows">
         ${row("From Pick'em (start + picks)", picks)}
         ${P.playerLink ? row('<a href="#your-player">Your player</a>', P.player, `${esc(P.playerLink.p.name)} · ${(P.playerGames || []).length} game${(P.playerGames || []).length === 1 ? '' : 's'}`) : ''}
         ${row('Lineup', P.fantasy, nGames ? `${nGames} game${nGames === 1 ? '' : 's'} · ${f(P.fan.total)} points × ${cards.COINS_PER_POINT}` : '')}
-        ${row('Arcade games', P.arcade || 0, `won ${f(won)} · lost ${f(lost)}${P.arcadePlayed ? ` · ${P.arcadePlayed} game${P.arcadePlayed === 1 ? '' : 's'}` : ''}`, 'pb-arc')}
+        ${row(dunkOff() ? 'Extras' : 'Arcade games', P.arcade || 0, `won ${f(won)} · lost ${f(lost)}${P.arcadePlayed ? ` · ${P.arcadePlayed} game${P.arcadePlayed === 1 ? '' : 's'}` : ''}`, 'pb-arc')}
         ${row('Daily challenges', P.challenges || 0)}
         ${row('Game-day check-ins', P.checkins || 0)}
         ${row('Achievements', P.achieve || 0)}
@@ -761,7 +764,7 @@ module.exports = function fun(app, h) {
           <li>${cards.SHOWN_RARITIES.filter((r) => r !== 'zenith').map((r) => `<span class="rar-tag r-${r}">${R[r].name}</span> ${(R[r].weight / totalW * 100).toFixed(R[r].weight < 100 ? 2 : 0)}%`).join(' · ')} per card in a regular pack. <span class="rar-tag r-zenith">Zenith</span> cards only come from Season ${S1.n} packs. Every pack's own odds are under "What's inside".</li>
           <li><b>Prices follow the odds.</b> Everyday packs ${tierPrice(0, 7500)} coins · bigger packs with guarantees ${tierPrice(7500, 20000)} · Legend-or-better packs, 1 of 1 hunts and Prism or Black set packs ${tierPrice(20000, 100000)} · Dark Matter, The Vault and the Black Label Box ${tierPrice(100000, Infinity)}. The best packs take a real grind.</li>
           <li>Extra copies sell for ${cards.SHOWN_RARITIES.map((r) => `<span class="rar-tag r-${r}">${R[r].name}</span> ${fmtN(R[r].sell)}`).join(' · ')} coins (on <a href="/pickem/cards">My cards</a>). A pack's cards sell for far less than the pack costs.</li>
-          <li><b>Every card has its own overall (OVR)</b>, the big number on the front: the better the card, the higher it is. Each rarity has its range (${cards.SHOWN_RARITIES.filter((r) => cards.OVR_BAND[r]).map((r) => `<span class="rar-tag r-${r}">${R[r].name}</span> ${cards.OVR_BAND[r][0]}–${cards.OVR_BAND[r][1]}`).join(' · ')}); better players sit higher in it, the stronger versions of a rarity up to 3 higher, and 1 of 1s 1 more. In the Arcade a card plays at its overall. Flip a card (↻) for its skill changes, perk and fantasy multiplier.</li>
+          <li><b>Every card has its own overall (OVR)</b>, the big number on the front: the better the card, the higher it is. Each rarity has its range (${cards.SHOWN_RARITIES.filter((r) => cards.OVR_BAND[r]).map((r) => `<span class="rar-tag r-${r}">${R[r].name}</span> ${cards.OVR_BAND[r][0]}–${cards.OVR_BAND[r][1]}`).join(' · ')}); better players sit higher in it, the stronger versions of a rarity up to 3 higher, and 1 of 1s 1 more. In ${dunkOff() ? '3D Blitz and Modern Bowl' : 'the Arcade'} a card plays at its overall. Flip a card (↻) for its skill changes, perk and fantasy multiplier.</li>
           <li>Better cards multiply fantasy points more: ${cards.VARIANTS.filter((v) => !v.set && !v.hidden && (!v.id.startsWith('spec-') || v.id === 'spec-td')).map((v) => `${esc(v.id === 'spec-td' ? 'Specialists' : v.label)} ${v.mult || R[v.rarity].mult}×`).join(' · ')}.</li>
           ${cards.tierOf ? `<li><b>What each rarity does:</b> every card has a perk (an on-field quirk) and changes its player's ratings, and its rarity adds a boost on top. ${cards.SHOWN_RARITIES.map((r) => { const T = cards.tierOf(r); return `<span class="rar-tag r-${r}">${R[r].name}</span> <b>${esc(T.name)}</b>: ${esc(T.text)}`; }).join(' ')} <a href="/pickem/rules#card-effects">Every card's effect →</a></li>` : ''}
           <li>Specialist cards score ${cards.SPECIAL_BOOST}× on their specialty (TDs, TD passes, interceptions, defense or notable plays). Clutch cards score ${cards.SPECIAL_BOOST}× on wins and MVPs.</li>

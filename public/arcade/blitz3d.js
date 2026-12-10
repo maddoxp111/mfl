@@ -22101,7 +22101,7 @@ gl_FragColor=vec4(col,1.0);}`;
         window.MFLBlitz.play(ctx.root, { home, away, difficulty: [0, 0.33, 0.66, 1, 1.3, 1.1][lvl], offense: [0, 0.33, 0.66, 1, 1.3, 1.2][lvl], noTies: !ctx.exhibition, seed: ctx.seed, quarterSecs: 120, timeouts: 3,
           weather: !met && tod === 'night' && wx === 'clear' ? 'night' : wx, tod, venue, crowd, big, touch, mfield,
           rsm: ctx.run && ctx.rsm && typeof ctx.rsm.save === 'function' ? { save: ctx.rsm.save, seq: ctx.rsm.seq | 0, resume: ctx.rsm.snap || null } : null, // a run game: saves, and picking it up again (78-resume.js)
-          label: (ctx.run ? `${ctx.run.name} · ${lvlN} · Game ${ctx.run.step}${ctx.rsm && ctx.rsm.snap ? ' · Continued' : ''}` : lvlN + ' · Arcade') + (where ? ' · ' + where : '') }).then((r) => {
+          label: (ctx.run ? `${ctx.run.name} · ${lvlN} · Game ${ctx.run.step}${ctx.rsm && ctx.rsm.snap ? ' · Continued' : ''}` : lvlN + ' · Extras') + (where ? ' · ' + where : '') }).then((r) => {
           const won = !r.quit && r.homeScore > r.awayScore, tie = !r.quit && r.homeScore === r.awayScore;
           let tds = 0; for (const k in r.stats || {}) tds += (r.stats[k].rushTD || 0) + (r.stats[k].recTD || 0);
           const ab = esc(home.abbr), nm = esc(away.name);

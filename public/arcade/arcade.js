@@ -122,7 +122,7 @@
       launch(start);
     });
     const post = async (url, body) => { try { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json(); } catch (err) { return { ok: false, error: 'Could not reach the server (' + (err && err.message || 'network') + ').' }; } };
-    const again = `<div class="arc-over-b"><a class="btn" href="">Play again</a><a class="btn ghost" href="/arcade">Arcade</a></div>`;
+    const again = `<div class="arc-over-b"><a class="btn" href="">Play again</a><a class="btn ghost" href="/arcade">Extras</a></div>`;
     const balLine = (r) => (r && r.balance != null ? `<p class="muted">Balance: ${fmt(r.balance)} coins${r.balance < 0 ? ' (in debt)' : ''}</p>` : '');
     // 3D Blitz runs: the next game's setup can change before it starts (where, Metcalf's big field and two-hand touch, time of day,
     // weather). It starts from the last game's (run.opts); a run at Metcalf always has the crowd. Picks are remembered like the setup screen's.
@@ -231,12 +231,12 @@
           if (done) return; done = true;
           sound(result && result.won ? 'win' : 'lose');
           if (!start.id) {
-            overlay(`<h2>${result.won ? 'You win!' : result.tie ? "It's a tie" : 'Game over'}</h2>${result.detail ? `<p>${result.detail}</p>` : ''}<p class="muted">Exhibition: just for fun.</p><div class="arc-over-b"><a class="btn" href="">Play again</a><a class="btn ghost" href="/arcade">Arcade</a></div>`);
+            overlay(`<h2>${result.won ? 'You win!' : result.tie ? "It's a tie" : 'Game over'}</h2>${result.detail ? `<p>${result.detail}</p>` : ''}<p class="muted">Exhibition: just for fun.</p><div class="arc-over-b"><a class="btn" href="">Play again</a><a class="btn ghost" href="/arcade">Extras</a></div>`);
             return;
           }
           overlay('<h2>Checking the result…</h2>');
           const r = await sendFinish(start.id, result, (n) => overlay(`<h2>Saving your result…</h2><p class="muted">The server isn't answering (it may be updating). Still trying${'.'.repeat(1 + (n % 3))} Don't close this page.</p>`));
-          if (!r.ok && r.kept) return overlay(`<h2>Result not saved yet</h2><p class="muted">${r.error}</p><div class="arc-over-b"><a class="btn" href="">Try again</a><a class="btn ghost" href="/arcade">Arcade</a></div>`);
+          if (!r.ok && r.kept) return overlay(`<h2>Result not saved yet</h2><p class="muted">${r.error}</p><div class="arc-over-b"><a class="btn" href="">Try again</a><a class="btn ghost" href="/arcade">Extras</a></div>`);
           open = null;
           if (r.ok && r.run && r.run.choice) return runChoice(r.run);
           if (r.ok && r.run && r.run.over) {
@@ -244,7 +244,7 @@
             return overlay(`<h2>Run over</h2>${result.detail ? `<p>${result.detail}</p>` : ''}<p class="arc-coins down">${dod ? '-' + fmt(r.run.atRisk) + ' coins' : 'Nothing this time'}</p><p class="muted">${r.run.name} ended at game ${r.run.step}.${r.message ? ' ' + r.message : ''}</p>${balLine(r)}${again}`);
           }
           const coins = r.ok ? (r.net > 0 ? `<p class="arc-coins up">+${fmt(r.net)} coins</p>` : r.net < 0 ? `<p class="arc-coins down">${fmt(r.net)} coins</p>` : '') : '';
-          overlay(`<h2>${!r.ok ? 'Result not saved' : r.won ? 'You win!' : result.tie ? "It's a tie" : 'You lost'}</h2>${result.detail ? `<p>${result.detail}</p>` : ''}${coins}<p class="muted">${r.ok ? (r.message || '') : (r.error || '')}</p>${r.balance != null ? `<p class="muted">Balance: ${fmt(r.balance)} coins</p>` : ''}<div class="arc-over-b"><a class="btn" href="">Play again</a><a class="btn ghost" href="/arcade">Arcade</a></div>`);
+          overlay(`<h2>${!r.ok ? 'Result not saved' : r.won ? 'You win!' : result.tie ? "It's a tie" : 'You lost'}</h2>${result.detail ? `<p>${result.detail}</p>` : ''}${coins}<p class="muted">${r.ok ? (r.message || '') : (r.error || '')}</p>${r.balance != null ? `<p class="muted">Balance: ${fmt(r.balance)} coins</p>` : ''}<div class="arc-over-b"><a class="btn" href="">Play again</a><a class="btn ghost" href="/arcade">Extras</a></div>`);
           document.querySelectorAll('[data-balance]').forEach((n) => { if (r.balance != null) n.textContent = fmt(r.balance); });
         },
       };
